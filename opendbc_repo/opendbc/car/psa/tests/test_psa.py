@@ -28,6 +28,18 @@ class TestPsaExpert(unittest.TestCase):
       ret, _ = CI.update([(int((i + 1) * 1e7), [msg])])
       self.assertEqual(ret.gasPressed, pedal > 0)
 
+  def test_invalid_angle(self):
+    CP = CarInterface.get_params(CAR.PSA_PEUGEOT_EXPERT, self.FINGERPRINT, [], False, False, False)
+    CP_SP = CarInterface.get_params_sp(CP, CAR.PSA_PEUGEOT_EXPERT, self.FINGERPRINT, [], False, False, False)
+    CI, packer = CarInterface(CP, CP_SP), CANPacker('psa_aee2010_r3')
+    CI.update([(1, [])])  # the parser adds a message when it is first read
+    # invalid at the start of a drive, then valid, then lost again
+    for i, (angle, expected, invalid) in enumerate(((3276.7, 0, True), (-21.1, -21.1, False), (3276.7, -21.1, True), (5, 5, False))):
+      msg = packer.make_can_msg('STEERING_ALT', 0, {'ANGLE': angle})
+      ret, _ = CI.update([(int((i + 1) * 1e7), [msg])])
+      self.assertAlmostEqual(ret.steeringAngleDeg, expected, places=3)
+      self.assertEqual(ret.vehicleSensorsInvalid, invalid)
+
   def test_safety_limits_are_lower(self):
     # carcontroller and safety use the 208 limits, they have to stay below the Expert's own
     VM = VehicleModel(CarInterface.get_non_essential_params(CAR.PSA_PEUGEOT_EXPERT))

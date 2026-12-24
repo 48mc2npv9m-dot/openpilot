@@ -10,6 +10,8 @@ GearShifter = structs.CarState.GearShifter
 RADAR_TIMEOUT_FRAMES = 6
 # the CMM briefly drops the ACC torque when switching to the brakes
 ACC_TORQUE_LOST_FRAMES = 100
+# 0x7FFF is 3276.7 deg
+STEER_ANGLE_VALID_MAX = 3276  # deg
 
 class CarState(CarStateBase):
   def __init__(self, CP, CP_SP):
@@ -18,6 +20,7 @@ class CarState(CarStateBase):
     self.radar_ts_last = 0
     self.radar_stale_frames = 0
     self.acc_torque_lost_frames = 0
+    self.steering_angle_last = 0.
 
   def update(self, can_parsers) -> tuple[structs.CarState, structs.CarStateSP]:
     cp = can_parsers[Bus.main]
@@ -48,7 +51,12 @@ class CarState(CarStateBase):
 
     # steering wheel
     cp_eps = cp_cam if self.CP.flags & PSAFlags.EPS_CAM_BUS else cp
-    ret.steeringAngleDeg = cp_eps.vl['STEERING_ALT']['ANGLE']  # EPS
+    # the EPS sends 0x7FFF until it has found its center, ~100 m into every drive
+    angle = cp_eps.vl['STEERING_ALT']['ANGLE']
+    ret.vehicleSensorsInvalid = abs(angle) > STEER_ANGLE_VALID_MAX
+    if not ret.vehicleSensorsInvalid:
+      self.steering_angle_last = angle
+    ret.steeringAngleDeg = self.steering_angle_last
     ret.steeringRateDeg = cp_eps.vl['STEERING_ALT']['RATE'] * (1 - 2 * cp_eps.vl['STEERING_ALT']['RATE_SIGN']) # RATE_SIGN [0,1] to [1,-1]
     ret.steeringTorque = cp.vl['STEERING']['DRIVER_TORQUE']
     ret.steeringPressed = self.update_steering_pressed(abs(ret.steeringTorque) > CarControllerParams.STEER_DRIVER_ALLOWANCE, 5)

@@ -138,6 +138,22 @@ class TestPsaSafetyBase(common.CarSafetyTest, common.AngleSteeringSafetyTest):
         # recover
         self.assertTrue(self._tx(self._angle_cmd_msg(0, True)))
 
+  def test_invalid_angle(self):
+    # no active steering while the EPS has no angle, the last valid one stays for inactive commands
+    self._reset_angle_measurement(5)
+    self._reset_speed_measurement(10)
+    self.safety.set_controls_allowed(True)
+    self.safety.set_desired_angle_last(50)
+    self.assertTrue(self._tx(self._angle_cmd_msg(5, True)))
+
+    self.assertTrue(self._rx(self._angle_meas_msg(3276.7)))
+    self.assertEqual((50, 50), (self.safety.get_angle_meas_min(), self.safety.get_angle_meas_max()))
+    self.assertFalse(self._tx(self._angle_cmd_msg(5, True)))
+    self.assertTrue(self._tx(self._angle_cmd_msg(5, False)))
+
+    self.assertTrue(self._rx(self._angle_meas_msg(5)))
+    self.assertTrue(self._tx(self._angle_cmd_msg(5, True)))
+
   def test_openpilot_within_safety(self):
     car = CarControllerParams.ANGLE_LIMITS
     self.assertLessEqual(car.MAX_LATERAL_ACCEL, SafetyLimits.ANGLE_LIMITS.MAX_LATERAL_ACCEL)

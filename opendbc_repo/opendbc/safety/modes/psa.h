@@ -46,6 +46,7 @@
 static uint32_t psa_eps_bus = PSA_MAIN_BUS;
 static bool psa_longitudinal = false;
 static bool psa_gas_cmm = false;
+static bool psa_angle_valid = true;
 
 static uint8_t psa_get_counter(const CANPacket_t *msg) {
   uint8_t cnt = 0;
@@ -111,7 +112,11 @@ static uint32_t psa_compute_checksum(const CANPacket_t *msg) {
 static void psa_rx_hook(const CANPacket_t *msg) {
   if (msg_matches(msg, PSA_STEERING_ALT, psa_eps_bus)) {
     int angle_meas_new = to_signed((msg->data[0] << 8) | msg->data[1], 16);  // ANGLE
-    update_sample(&angle_meas, angle_meas_new);
+    // the EPS sends 0x7FFF until it has found its center
+    psa_angle_valid = angle_meas_new != 0x7FFF;
+    if (psa_angle_valid) {
+      update_sample(&angle_meas, angle_meas_new);
+    }
   }
   if (msg_matches(msg, PSA_HS2_DYN_ABR_38D, PSA_MAIN_BUS)) {
     int speed = (msg->data[0] << 8) | msg->data[1];
@@ -175,6 +180,10 @@ static bool psa_tx_hook(const CANPacket_t *msg) {
     // TORQUE_FACTOR
     bool lka_active = ((msg->data[5] & 0xFEU) >> 1) == 100U;
     tx = !steer_angle_cmd_checks_vm(desired_angle, lka_active, PSA_STEERING_LIMITS, PSA_STEERING_PARAMS);
+    // no steering without a measured angle
+    if (lka_active && !psa_angle_valid) {
+      tx = false;
+    }
   }
 
   // only the programming session and tester present, which keep the radar silent
@@ -250,6 +259,7 @@ static safety_config psa_init(uint16_t param) {
 
   psa_eps_bus = GET_FLAG(param, PSA_PARAM_EPS_CAM_BUS) ? PSA_CAM_BUS : PSA_MAIN_BUS;
   psa_gas_cmm = GET_FLAG(param, PSA_PARAM_GAS_CMM);
+  psa_angle_valid = true;
   // openpilot long is not validated on the Expert
   psa_longitudinal = GET_FLAG(param, PSA_PARAM_LONGITUDINAL) && !psa_gas_cmm;
 
