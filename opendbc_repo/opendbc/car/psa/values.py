@@ -89,6 +89,10 @@ class CAR(Platforms):
     CarSpecs(wheelbase=2.79, steerRatio=17.6),
     flags=PSAFlags.EPS_CAM_BUS,
   )
+  PSA_PEUGEOT_EXPERT = PSAPlatformConfig(
+    [PSACarDocs("Peugeot Expert 2024")],
+    CarSpecs(wheelbase=2.54, steerRatio=17.6),  # TODO: 208 values
+  )
 
 
 # ABS serial number
@@ -98,7 +102,7 @@ PSA_SERIAL_REQ = bytes([uds.SERVICE_TYPE.READ_DATA_BY_IDENTIFIER, 0xF1, 0x8C])
 PSA_SERIAL_RESP = bytes([uds.SERVICE_TYPE.READ_DATA_BY_IDENTIFIER + 0x40, 0xF1, 0x8C])
 
 FW_QUERY_CONFIG = FwQueryConfig(
-  fw_version_regex=br"\d{18}[0-9A-Z]?",
+  fw_version_regex=br"\d{18}[0-9A-Z]{0,2}",
   requests=[
     Request(
       [PSA_DIAG_REQ, PSA_SERIAL_REQ],

@@ -28,4 +28,9 @@ FW_VERSIONS = {
       b'369042321125160806',
     ],
   },
+  CAR.PSA_PEUGEOT_EXPERT: {
+    (Ecu.abs, 0x6ad, None): [
+      b'11116324109000000000',
+    ],
+  },
 }

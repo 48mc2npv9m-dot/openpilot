@@ -4,8 +4,24 @@ from types import SimpleNamespace
 from opendbc.can import CANParser
 from opendbc.car import Bus, structs
 from opendbc.car.psa.carcontroller import CarController
+from opendbc.car.fw_versions import match_fw_to_car
 from opendbc.car.psa.interface import CarInterface
 from opendbc.car.psa.values import CAR, CarControllerParams
+
+
+class TestPsaExpert(unittest.TestCase):
+  FINGERPRINT = {0: {}, 1: {}, 2: {}}
+
+  def test_fw_match(self):
+    fw = structs.CarParams.CarFw(ecu=structs.CarParams.Ecu.abs, fwVersion=b'11116324109000000000', brand='psa', address=0x6ad, subAddress=0)
+    self.assertEqual(match_fw_to_car([fw], '\x00' * 17), (True, {CAR.PSA_PEUGEOT_EXPERT}))
+
+  def test_dashcam_only(self):
+    for alpha_long in (False, True):
+      CP = CarInterface.get_params(CAR.PSA_PEUGEOT_EXPERT, self.FINGERPRINT, [], alpha_long, False, False)
+      self.assertTrue(CP.dashcamOnly)
+      self.assertFalse(CP.alphaLongitudinalAvailable)
+      self.assertFalse(CP.openpilotLongitudinalControl)
 
 
 class TestPsaCarController(unittest.TestCase):
