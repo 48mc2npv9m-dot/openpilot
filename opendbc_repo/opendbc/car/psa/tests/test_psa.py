@@ -3,10 +3,12 @@ from types import SimpleNamespace
 
 from opendbc.can import CANPacker, CANParser
 from opendbc.car import Bus, structs
-from opendbc.car.psa.carcontroller import CarController
 from opendbc.car.fw_versions import match_fw_to_car
+from opendbc.car.lateral import get_max_angle_delta_vm, get_max_angle_vm
+from opendbc.car.psa.carcontroller import CarController, get_safety_CP
 from opendbc.car.psa.interface import CarInterface
 from opendbc.car.psa.values import CAR, CarControllerParams, PSASafetyFlags
+from opendbc.car.vehicle_model import VehicleModel
 
 
 class TestPsaExpert(unittest.TestCase):
@@ -25,6 +27,14 @@ class TestPsaExpert(unittest.TestCase):
       msg = packer.make_can_msg('Dyn5_CMM', 1, {'P334_ACCPed_Position': pedal, 'COUNTER': i})
       ret, _ = CI.update([(int((i + 1) * 1e7), [msg])])
       self.assertEqual(ret.gasPressed, pedal > 0)
+
+  def test_safety_limits_are_lower(self):
+    # carcontroller and safety use the 208 limits, they have to stay below the Expert's own
+    VM = VehicleModel(CarInterface.get_non_essential_params(CAR.PSA_PEUGEOT_EXPERT))
+    VM_safety = VehicleModel(get_safety_CP())
+    for speed in range(1, 41):
+      self.assertGreater(get_max_angle_vm(speed, VM, CarControllerParams), get_max_angle_vm(speed, VM_safety, CarControllerParams))
+      self.assertGreater(get_max_angle_delta_vm(speed, VM, CarControllerParams), get_max_angle_delta_vm(speed, VM_safety, CarControllerParams))
 
   def test_dashcam_only(self):
     for alpha_long in (False, True):

@@ -94,7 +94,8 @@ class CAR(Platforms):
   )
   PSA_PEUGEOT_EXPERT = PSAPlatformConfig(
     [PSACarDocs("Peugeot Expert 2024")],
-    CarSpecs(wheelbase=2.54, steerRatio=17.6),  # TODO: 208 values
+    # ratio and stiffness fitted on two drives, 20-95 km/h, yaw rate against STEERING_ALT
+    CarSpecs(wheelbase=3.275, steerRatio=18.2, tireStiffnessFactor=0.45),
     flags=PSAFlags.GAS_CMM,
   )
 
