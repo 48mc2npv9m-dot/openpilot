@@ -22,6 +22,8 @@ class CarInterface(CarInterfaceBase):
     ret.safetyConfigs = [get_safety_config(structs.CarParams.SafetyModel.psa)]
     if ret.flags & PSAFlags.EPS_CAM_BUS:
       ret.safetyConfigs[0].safetyParam |= PSASafetyFlags.EPS_CAM_BUS.value
+    if ret.flags & PSAFlags.GAS_CMM:
+      ret.safetyConfigs[0].safetyParam |= PSASafetyFlags.GAS_CMM.value
 
     # steering and the EPS bus are not validated on the Expert
     ret.dashcamOnly = candidate == CAR.PSA_PEUGEOT_EXPERT

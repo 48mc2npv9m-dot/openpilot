@@ -5,6 +5,7 @@
 #define PSA_STEERING              757U  // RX from XXX, driver torque
 #define PSA_STEERING_ALT          773U  // RX from EPS, steering angle
 #define PSA_DRIVER                1390U  // RX from XXX, gas pedal
+#define PSA_DYN5_CMM              552U  // RX from CMM, gas pedal
 #define PSA_HS2_DYN_ABR_38D       909U  // RX from UC_FREIN, speed
 #define PSA_HS2_DYN_UCF_MDD_32D   813U  // RX from UC_FREIN, brake
 #define PSA_HS2_DAT_MDD_CMD_452   1106U  // RX from BSI, cruise state
@@ -20,6 +21,7 @@
 
 #define PSA_PARAM_LONGITUDINAL 1U
 #define PSA_PARAM_EPS_CAM_BUS 2U
+#define PSA_PARAM_GAS_CMM 4U
 
 // the 508 has the EPS on the camera bus
 #define PSA_RX_CHECKS(eps_bus)                                                                                                                                         \
@@ -28,8 +30,14 @@
   {.msg = {{PSA_HS2_DYN_UCF_MDD_32D, PSA_ADAS_BUS, 8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  /* brake */                              \
   {.msg = {{PSA_STEERING_ALT, (eps_bus), 7, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  /* steering angle */ \
   {.msg = {{PSA_STEERING, PSA_MAIN_BUS, 7, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  /* driver torque */   \
+
+#define PSA_GAS_RX_CHECK                                                                                                                                                       \
   {.msg = {{PSA_DRIVER, PSA_CAM_BUS, 6, 10U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true},  /* gas pedal, 6 bytes on the 208 */       \
            {PSA_DRIVER, PSA_CAM_BUS, 7, 10U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }}},  /* 7 bytes on the 508 */         \
+
+// the BSI leaves the gas pedal in DRIVER at 0 on the Expert
+#define PSA_GAS_CMM_RX_CHECK \
+  {.msg = {{PSA_DYN5_CMM, PSA_ADAS_BUS, 8, 100U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  /* gas pedal */ \
 
 // the radar is silent with openpilot long
 #define PSA_RADAR_RX_CHECK                                                                                                                              \
@@ -37,6 +45,7 @@
 
 static uint32_t psa_eps_bus = PSA_MAIN_BUS;
 static bool psa_longitudinal = false;
+static bool psa_gas_cmm = false;
 
 static uint8_t psa_get_counter(const CANPacket_t *msg) {
   uint8_t cnt = 0;
@@ -46,6 +55,9 @@ static uint8_t psa_get_counter(const CANPacket_t *msg) {
   if (msg->addr == PSA_HS2_DYN_ABR_38D) {
     cnt = (msg->data[5] >> 4) & 0xFU;
   }
+  if (msg->addr == PSA_DYN5_CMM) {
+    cnt = (msg->data[3] >> 4) & 0xFU;
+  }
   if ((msg->addr == PSA_HS2_DYN_UCF_MDD_32D) || (msg->addr == PSA_HS2_DYN1_MDD_ETAT_2B6)) {
     cnt = (msg->data[7] >> 4) & 0xFU;
   }
@@ -54,6 +66,9 @@ static uint8_t psa_get_counter(const CANPacket_t *msg) {
 
 static uint32_t psa_get_checksum(const CANPacket_t *msg) {
   int chk_pos = ((msg->addr == PSA_HS2_DYN_UCF_MDD_32D) || (msg->addr == PSA_HS2_DYN1_MDD_ETAT_2B6)) ? 7 : 5;
+  if (msg->addr == PSA_DYN5_CMM) {
+    chk_pos = 3;
+  }
   return msg->data[chk_pos] & 0xFU;
 }
 
@@ -87,6 +102,9 @@ static uint32_t psa_compute_checksum(const CANPacket_t *msg) {
   if (msg->addr == PSA_HS2_DYN1_MDD_ETAT_2B6) {
     chk = _psa_compute_checksum(msg, 0xC, 7);
   }
+  if (msg->addr == PSA_DYN5_CMM) {
+    chk = _psa_compute_checksum(msg, 0x3, 3);
+  }
   return chk;
 }
 
@@ -112,8 +130,13 @@ static void psa_rx_hook(const CANPacket_t *msg) {
     acc_main_on = (msg->data[3U] & 0xFU) > 2U;  // ACC_STATUS above inhibited
   }
 
-  if (msg_matches(msg, PSA_DRIVER, PSA_CAM_BUS)) {
+  if (psa_gas_cmm) {
+    if (msg_matches(msg, PSA_DYN5_CMM, PSA_ADAS_BUS)) {
+      gas_pressed = msg->data[2] > 0U;  // P334_ACCPed_Position
+    }
+  } else if (msg_matches(msg, PSA_DRIVER, PSA_CAM_BUS)) {
     gas_pressed = msg->data[3] > 0U;  // GAS_PEDAL
+  } else {
   }
   if (msg_matches(msg, PSA_HS2_DYN_UCF_MDD_32D, PSA_ADAS_BUS)) {
     brake_pressed = (msg->data[2U] & 0x3U) == 2U;  // APPUI_FREIN_RECONSTRUIT
@@ -193,24 +216,42 @@ static safety_config psa_init(uint16_t param) {
 
   static RxCheck psa_rx_checks[] = {
     PSA_RX_CHECKS(PSA_MAIN_BUS)
+    PSA_GAS_RX_CHECK
     PSA_RADAR_RX_CHECK
   };
 
   static RxCheck psa_eps_cam_rx_checks[] = {
     PSA_RX_CHECKS(PSA_CAM_BUS)
+    PSA_GAS_RX_CHECK
     PSA_RADAR_RX_CHECK
   };
 
   static RxCheck psa_long_rx_checks[] = {
     PSA_RX_CHECKS(PSA_MAIN_BUS)
+    PSA_GAS_RX_CHECK
   };
 
   static RxCheck psa_long_eps_cam_rx_checks[] = {
     PSA_RX_CHECKS(PSA_CAM_BUS)
+    PSA_GAS_RX_CHECK
+  };
+
+  static RxCheck psa_gas_cmm_rx_checks[] = {
+    PSA_RX_CHECKS(PSA_MAIN_BUS)
+    PSA_GAS_CMM_RX_CHECK
+    PSA_RADAR_RX_CHECK
+  };
+
+  static RxCheck psa_gas_cmm_eps_cam_rx_checks[] = {
+    PSA_RX_CHECKS(PSA_CAM_BUS)
+    PSA_GAS_CMM_RX_CHECK
+    PSA_RADAR_RX_CHECK
   };
 
   psa_eps_bus = GET_FLAG(param, PSA_PARAM_EPS_CAM_BUS) ? PSA_CAM_BUS : PSA_MAIN_BUS;
-  psa_longitudinal = GET_FLAG(param, PSA_PARAM_LONGITUDINAL);
+  psa_gas_cmm = GET_FLAG(param, PSA_PARAM_GAS_CMM);
+  // openpilot long is not validated on the Expert
+  psa_longitudinal = GET_FLAG(param, PSA_PARAM_LONGITUDINAL) && !psa_gas_cmm;
 
   safety_config ret = BUILD_SAFETY_CFG(psa_rx_checks, PSA_TX_MSGS);
   if (psa_longitudinal) {
@@ -219,6 +260,12 @@ static safety_config psa_init(uint16_t param) {
       SET_RX_CHECKS(psa_long_eps_cam_rx_checks, ret);
     } else {
       SET_RX_CHECKS(psa_long_rx_checks, ret);
+    }
+  } else if (psa_gas_cmm) {
+    if (psa_eps_bus == PSA_CAM_BUS) {
+      SET_RX_CHECKS(psa_gas_cmm_eps_cam_rx_checks, ret);
+    } else {
+      SET_RX_CHECKS(psa_gas_cmm_rx_checks, ret);
     }
   } else if (psa_eps_bus == PSA_CAM_BUS) {
     SET_RX_CHECKS(psa_eps_cam_rx_checks, ret);

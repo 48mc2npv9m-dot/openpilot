@@ -214,6 +214,49 @@ class TestPsaEpsCamBusSafety(TestPsaSafetyBase):
       self.assertEqual(should_update, self.safety.get_angle_meas_max() == 1000)
 
 
+class TestPsaGasCmmSafety(TestPsaSafetyBase):
+  # Expert, the gas pedal comes from the CMM on the ADAS bus
+  SAFETY_PARAM = PSASafetyFlags.GAS_CMM.value
+
+  def _user_gas_msg(self, gas):
+    values = {"P334_ACCPed_Position": gas * 0.5}
+    return self.packer.make_can_msg_safety("Dyn5_CMM", self.ADAS_BUS, values)
+
+  def test_gas_source(self):
+    # the lowest pedal step counts, DRIVER does not and can't clear a press
+    self._rx(self._user_gas_msg(1))
+    self.assertTrue(self.safety.get_gas_pressed_prev())
+    self._rx(self.packer.make_can_msg_safety("DRIVER", self.CAM_BUS, {"GAS_PEDAL": 0}))
+    self.assertTrue(self.safety.get_gas_pressed_prev())
+    self._rx(self._user_gas_msg(0))
+    self.assertFalse(self.safety.get_gas_pressed_prev())
+    self._rx(self.packer.make_can_msg_safety("DRIVER", self.CAM_BUS, {"GAS_PEDAL": 50}))
+    self.assertFalse(self.safety.get_gas_pressed_prev())
+
+  def test_gas_checksum(self):
+    for _ in range(10):
+      self.assertTrue(self._rx(self._user_gas_msg(0)))
+    msg = self._user_gas_msg(0)
+    msg[0].data[3] ^= 0x01
+    self.assertFalse(self._rx(msg))
+
+  def test_gas_from_car(self):
+    # frames logged on a 2024 Expert
+    for dat, gas in (("5a30012500be0000", True), ("57303d6900b82000", True), ("6030ad0000c60100", True), ("3930006800c82000", False)):
+      self.assertTrue(self._rx(libsafety_py.make_CANPacket(0x228, self.ADAS_BUS, bytes.fromhex(dat))))
+      self.assertEqual(gas, self.safety.get_gas_pressed_prev())
+
+
+class TestPsaGasCmmEpsCamBusSafety(TestPsaGasCmmSafety):
+  SAFETY_PARAM = PSASafetyFlags.GAS_CMM.value | PSASafetyFlags.EPS_CAM_BUS.value
+  EPS_BUS = TestPsaSafetyBase.CAM_BUS
+
+
+class TestPsaGasCmmNoLongitudinal(TestPsaGasCmmSafety):
+  # the longitudinal flag has no effect, the radar messages stay blocked
+  SAFETY_PARAM = PSASafetyFlags.GAS_CMM.value | PSASafetyFlags.LONG_CONTROL.value
+
+
 class TestPsaLongitudinalSafety(TestPsaSafetyBase, common.LongitudinalAccelSafetyTest):
   SAFETY_PARAM = PSASafetyFlags.LONG_CONTROL.value
   TX_MSGS = [[LANE_KEEP_ASSIST, 0], [REQ_DIAG_ARTIV, 1], [HS2_DYN1_MDD_ETAT_2B6, 1], [HS2_DYN_MDD_ETAT_2F6, 1]]

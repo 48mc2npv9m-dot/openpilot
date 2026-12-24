@@ -57,6 +57,7 @@ class EpsState(IntEnum):
 class PSASafetyFlags(IntFlag):
   LONG_CONTROL = 1
   EPS_CAM_BUS = 2
+  GAS_CMM = 4
 
 
 class PSAFlags(IntFlag):
@@ -64,6 +65,8 @@ class PSAFlags(IntFlag):
   EPS_CAM_BUS = 1
   # the motor holds the speed with no torque and needs less of it than an engine
   EV = 2
+  # the BSI leaves the gas pedal in DRIVER at 0, read the CMM's on the ADAS bus
+  GAS_CMM = 4
 
 
 @dataclass
@@ -92,6 +95,7 @@ class CAR(Platforms):
   PSA_PEUGEOT_EXPERT = PSAPlatformConfig(
     [PSACarDocs("Peugeot Expert 2024")],
     CarSpecs(wheelbase=2.54, steerRatio=17.6),  # TODO: 208 values
+    flags=PSAFlags.GAS_CMM,
   )
 
 

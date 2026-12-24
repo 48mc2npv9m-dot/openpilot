@@ -1,12 +1,12 @@
 import unittest
 from types import SimpleNamespace
 
-from opendbc.can import CANParser
+from opendbc.can import CANPacker, CANParser
 from opendbc.car import Bus, structs
 from opendbc.car.psa.carcontroller import CarController
 from opendbc.car.fw_versions import match_fw_to_car
 from opendbc.car.psa.interface import CarInterface
-from opendbc.car.psa.values import CAR, CarControllerParams
+from opendbc.car.psa.values import CAR, CarControllerParams, PSASafetyFlags
 
 
 class TestPsaExpert(unittest.TestCase):
@@ -15,6 +15,16 @@ class TestPsaExpert(unittest.TestCase):
   def test_fw_match(self):
     fw = structs.CarParams.CarFw(ecu=structs.CarParams.Ecu.abs, fwVersion=b'11116324109000000000', brand='psa', address=0x6ad, subAddress=0)
     self.assertEqual(match_fw_to_car([fw], '\x00' * 17), (True, {CAR.PSA_PEUGEOT_EXPERT}))
+
+  def test_gas_pressed(self):
+    CP = CarInterface.get_params(CAR.PSA_PEUGEOT_EXPERT, self.FINGERPRINT, [], False, False, False)
+    CP_SP = CarInterface.get_params_sp(CP, CAR.PSA_PEUGEOT_EXPERT, self.FINGERPRINT, [], False, False, False)
+    self.assertTrue(CP.safetyConfigs[0].safetyParam & PSASafetyFlags.GAS_CMM)
+    CI, packer = CarInterface(CP, CP_SP), CANPacker('psa_aee2010_r3')
+    for i, pedal in enumerate((0, 0.5, 40, 0)):
+      msg = packer.make_can_msg('Dyn5_CMM', 1, {'P334_ACCPed_Position': pedal, 'COUNTER': i})
+      ret, _ = CI.update([(int((i + 1) * 1e7), [msg])])
+      self.assertEqual(ret.gasPressed, pedal > 0)
 
   def test_dashcam_only(self):
     for alpha_long in (False, True):

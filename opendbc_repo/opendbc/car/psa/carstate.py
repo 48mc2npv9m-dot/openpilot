@@ -37,7 +37,10 @@ class CarState(CarStateBase):
     ret.standstill = bool(cp_adas.vl['HS2_DYN_UCF_MDD_32D']['VEHICLE_STANDSTILL'])
 
     # gas, the pedal in Dyn_CMM also shows the ACC torque request
-    ret.gasPressed = cp_cam.vl['DRIVER']['GAS_PEDAL'] > 0
+    if self.CP.flags & PSAFlags.GAS_CMM:
+      ret.gasPressed = cp_adas.vl['Dyn5_CMM']['P334_ACCPed_Position'] > 0
+    else:
+      ret.gasPressed = cp_cam.vl['DRIVER']['GAS_PEDAL'] > 0
 
     # brake, the ESP also sees light presses that the BSI brake switch misses
     ret.brakePressed = cp_adas.vl['HS2_DYN_UCF_MDD_32D']['APPUI_FREIN_RECONSTRUIT'] == 2

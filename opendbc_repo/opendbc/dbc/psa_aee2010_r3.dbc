@@ -87,14 +87,14 @@ BO_ 520 Dyn_CMM: 8 CMM___Motor_SG
  SG_ P127_EGT_st_Bit30 : 39|1@1+ (1,0) [0|0] "-" Vector__XXX
  SG_ P198_ActMod_trqClthTraIntv : 56|8@1+ (2,-100) [-100|410] "Nm" Vector__XXX
 
-BO_ 552 Dyn5_CMM: 5 CMM___Motor_SG
+BO_ 552 Dyn5_CMM: 8 CMM___Motor_SG
  SG_ P320_EasyMvTrqInfo : 0|8@1+ (3,-150) [-150|615] "Nm" Vector__XXX
  SG_ P411_Com_stTrqAvlStSp : 12|1@1+ (1,0) [0|0] "" Vector__XXX
  SG_ P410_Com_stEngTrqStSp : 13|1@1+ (1,0) [0|0] "" Vector__XXX
  SG_ P321_StatusOfEasyMvTrq : 14|2@1+ (1,0) [0|3] "" Vector__XXX
  SG_ P334_ACCPed_Position : 16|8@1+ (0.5,0) [0|100] "%" Vector__XXX
- SG_ P336_Com_xDyn5CMMChkSum : 24|4@1+ (1,0) [0|15] "" Vector__XXX
- SG_ P335_Com_ctDyn5CMMCntr : 28|4@1+ (1,0) [0|15] "" Vector__XXX
+ SG_ CHECKSUM : 24|4@1+ (1,0) [0|15] "" Vector__XXX
+ SG_ COUNTER : 28|4@1+ (1,0) [0|15] "" Vector__XXX
  SG_ P388_Com_rClthPedPos : 39|8@0+ (0.5,0) [0|100] "" Vector__XXX
 
 BO_ 694 HS2_DYN1_MDD_ETAT_2B6: 8 ARTIV
