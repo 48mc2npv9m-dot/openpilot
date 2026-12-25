@@ -93,7 +93,7 @@ class PSAFlags(IntFlag):
   MAIN_ON_MODE = 8
   # nothing is sent to the car: no output from the controller, panda in noOutput with the relay closed
   NO_OUTPUT = 16
-  # first steering tests: only in D above 10 km/h, off with the brake or the driver's hands, low limits
+  # first steering tests: only in D above 10 km/h, off with the driver's hands, low limits
   CAUTIOUS_STEER = 32
 
 

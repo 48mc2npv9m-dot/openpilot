@@ -37,10 +37,6 @@ def read_steering_mode_param(CP: structs.CarParams, CP_SP: structs.CarParamsSP, 
   if get_mads_limited_brands(CP, CP_SP, params):
     return MadsSteeringModeOnBrake.DISENGAGE
 
-  # first steering tests on the Expert: the brake always ends steering, whatever the setting
-  if CP.carFingerprint == "PSA_PEUGEOT_EXPERT":
-    return MadsSteeringModeOnBrake.DISENGAGE
-
   return params.get("MadsSteeringMode", return_default=True)
 
 

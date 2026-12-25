@@ -7,6 +7,7 @@ from opendbc.car.structs import CarParams
 from opendbc.car.psa.carcontroller import get_safety_CP
 from opendbc.car.psa.values import CarControllerParams, CautiousSteerParams, PSASafetyFlags
 from opendbc.car.vehicle_model import VehicleModel
+from opendbc.safety import ALTERNATIVE_EXPERIENCE
 from opendbc.safety.tests.libsafety import libsafety_py
 import opendbc.safety.tests.common as common
 
@@ -351,12 +352,27 @@ class TestPsaCautiousSteerSafety(TestPsaExpertSafety):
       self._reset_speed_measurement(kph / 3.6)
       self.assertEqual(kph > 10, self._steer(), kph)
 
-  def test_brake_blocks_steering(self):
-    self.assertTrue(self._steer())
-    self._rx(self._user_brake_msg(True))
-    self.assertFalse(self._steer())
+  def _lateral_only(self, alternative_experience):
+    self.safety.set_safety_hooks(self.SAFETY_MODEL, self.SAFETY_PARAM)
+    self.safety.mads_apply_alternative_experience(alternative_experience)
+    self._rx(self._gear_msg(3))
+    self._reset_speed_measurement(20)
+    self._reset_angle_measurement(0)
     self._rx(self._user_brake_msg(False))
-    self.assertTrue(self._steer())
+    self._rx(self._acc_state_msg(False))
+    self._rx(self._acc_state_msg(True))
+    self.assertTrue(self._tx(self._angle_cmd_msg(0, True)))
+
+  def test_mads_brake(self):
+    # the brake follows the MADS setting, deselecting LIMIT always ends steering
+    for mode, steers in ((0, True), (ALTERNATIVE_EXPERIENCE.MADS_DISENGAGE_LATERAL_ON_BRAKE, False)):
+      self._lateral_only(ALTERNATIVE_EXPERIENCE.ENABLE_MADS | mode)
+      for _ in range(5):
+        self._rx(self._user_brake_msg(True))
+      self.assertFalse(self.safety.get_controls_allowed())
+      self.assertEqual(steers, self._tx(self._angle_cmd_msg(0, True)))
+      self._rx(self._acc_state_msg(False))
+      self.assertFalse(self._tx(self._angle_cmd_msg(0, True)))
 
   def test_driver_torque(self):
     for torque in (0, 1.5, 2.5, 2.6, 3.1, 8, -2.5, -2.6, -8):

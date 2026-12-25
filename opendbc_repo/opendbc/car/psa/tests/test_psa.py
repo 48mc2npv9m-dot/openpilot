@@ -134,12 +134,16 @@ class TestPsaCautiousSteer(unittest.TestCase):
 
   def test_stops_at_once_and_waits(self):
     G = structs.CarState.GearShifter
-    for reason in ({'brakePressed': True}, {'steeringPressed': True}, {'steeringTorque': 2.1}, {'steeringTorque': -2.1}, {'gearShifter': G.neutral},
+    for reason in ({'steeringPressed': True}, {'steeringTorque': 2.1}, {'steeringTorque': -2.1}, {'gearShifter': G.neutral},
                    {'kph': 10.5}, {'vehicleSensorsInvalid': True}, {'angle': 31.}, {'angle': 6.}):
       self.assertTrue(self._steers(300)[-1])
       self.assertFalse(self._steers(1, **reason)[0], reason)
       wait = self._steers(200)
       self.assertEqual(wait.index(True), CautiousSteerParams.RESUME_FRAMES, reason)
+
+  def test_steers_while_braking(self):
+    self.assertTrue(self._steers(300)[-1])
+    self.assertTrue(all(self._steers(300, brakePressed=True)))
 
   def test_command_limits(self):
     # the wheel does not follow: the command stays close to it, and moves slowly
