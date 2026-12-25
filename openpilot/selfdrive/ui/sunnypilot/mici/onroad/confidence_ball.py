@@ -4,10 +4,7 @@ Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
-import pyray as rl
-
 from openpilot.selfdrive.ui.onroad.augmented_road_view import BORDER_COLORS
-from openpilot.selfdrive.ui.sunnypilot.ui_state import UIStateSP
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
 
 
@@ -23,8 +20,6 @@ class ConfidenceBallSP:
   @staticmethod
   def get_lat_long_dot_color():
     if ui_state.status == UIStatus.LAT_ONLY:
-      if UIStateSP.steering_unavailable(ui_state):
-        return rl.Color(150, 150, 150, 255)
       return BORDER_COLORS[UIStatus.LAT_ONLY]
 
     # UIStatus.LONG_ONLY

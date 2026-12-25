@@ -30,8 +30,8 @@ STOCK_PATH_GRADIENT = Gradient(
   stops=[0.0, 0.5, 1.0],
 )
 
-# MADS is active, but the car does not steer
-UNAVAILABLE_PATH_GRADIENT = Gradient(
+# the car reports that it does not steer
+NOT_STEERING_PATH_GRADIENT = Gradient(
   start=(0.0, 1.0),
   end=(0.0, 0.0),
   colors=[rl.Color(200, 200, 200, 170), rl.Color(200, 200, 200, 140), rl.Color(200, 200, 200, 0)],
@@ -287,14 +287,12 @@ class ModelRenderer(Widget, ModelRendererSP):
   def _get_ll_color(self, prob: float, adjacent: bool, left: bool):
     alpha = np.clip(prob, 0.0, 0.7)
     if adjacent:
-      steering_unavailable = UIStateSP.steering_unavailable(ui_state)
-      status = UIStatus.DISENGAGED if steering_unavailable else ui_state.status
-      _base_color = LANE_LINE_COLORS.get(status, LANE_LINE_COLORS[UIStatus.DISENGAGED])
+      _base_color = LANE_LINE_COLORS.get(ui_state.status, LANE_LINE_COLORS[UIStatus.DISENGAGED])
       color = rl.Color(_base_color.r, _base_color.g, _base_color.b, int(alpha * 255))
 
       # turn adjacent lls orange if torque is high
       torque = self._torque_filter.x
-      high_torque = abs(torque) > 0.6 and not steering_unavailable
+      high_torque = abs(torque) > 0.6
       if high_torque and (left == (torque > 0)):
         color = blend_colors(
           color,
@@ -306,6 +304,8 @@ class ModelRenderer(Widget, ModelRendererSP):
 
     if ui_state.status == UIStatus.DISENGAGED:
       color = rl.Color(0, 0, 0, int(alpha * 255))
+    elif UIStateSP.not_steering(ui_state):
+      color = rl.Color(150, 150, 150, int(alpha * 255))
 
     return color
 
@@ -334,8 +334,8 @@ class ModelRenderer(Widget, ModelRendererSP):
 
     path_pts = self._path.projected_points + np.array([self._rect.x, self._rect.y], dtype=np.float32)
 
-    if UIStateSP.steering_unavailable(ui_state):
-      draw_polygon(self._rect, path_pts, gradient=UNAVAILABLE_PATH_GRADIENT)
+    if UIStateSP.not_steering(ui_state):
+      draw_polygon(self._rect, path_pts, gradient=NOT_STEERING_PATH_GRADIENT)
       return
 
     if ui_state.rainbow_path:

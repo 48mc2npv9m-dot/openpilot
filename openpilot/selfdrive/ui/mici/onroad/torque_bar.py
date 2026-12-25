@@ -198,7 +198,7 @@ class TorqueBar(Widget):
     # animate alpha and angle span
     if not self._demo:
       self._torque_line_alpha_filter.update(ui_state.status not in (UIStatus.DISENGAGED, UIStatus.LONG_ONLY) and
-                                            not UIStateSP.steering_unavailable(ui_state))
+                                            not UIStateSP.not_steering(ui_state))
     else:
       self._torque_line_alpha_filter.update(1.0)
 

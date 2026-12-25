@@ -18,8 +18,9 @@ LOW_SPEED = 57. * CV.KPH_TO_MS
 
 
 class SteeringMonitor:
-  """Tells when MADS is active but the car does not steer"""
+  """Tells when the car does not steer: not_steering at once for the screen, the events only after a debounce"""
   def __init__(self):
+    self.not_steering = False
     self.unavailable = False
     self.active_prev = False
     self.not_steering_frames = 0
@@ -27,7 +28,7 @@ class SteeringMonitor:
     self.hands_frames = 0
 
   def update(self, CS, CS_SP, active: bool, events_sp) -> None:
-    not_steering = CS_SP.steeringRefused or CS_SP.steeringIdle
+    self.not_steering = not_steering = CS_SP.steeringRefused or CS_SP.steeringIdle
     low_speed = CS_SP.steeringRefused and CS.vEgo < LOW_SPEED
 
     self.hands_frames = HANDS_FRAMES if CS.steeringPressed else max(self.hands_frames - 1, 0)

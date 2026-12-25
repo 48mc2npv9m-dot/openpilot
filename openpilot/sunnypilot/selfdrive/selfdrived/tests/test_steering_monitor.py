@@ -30,6 +30,8 @@ class TestSteeringMonitor(OpenpilotTestCase):
       CS = SimpleNamespace(vEgo=kph / 3.6, steeringPressed=pressed)
       self.monitor.update(CS, SimpleNamespace(steeringRefused=eps[0], steeringIdle=eps[1]), active, events)
       assert events.has(EventNameSP.steeringUnavailable) == self.monitor.unavailable
+      # the screen follows the car in the same frame, whatever the driver or MADS do
+      assert self.monitor.not_steering == (eps != STEERING)
       dropped += [i] * events.has(EventNameSP.steeringDropped)
       restored += [i] * events.has(EventNameSP.steeringRestored)
     return dropped, restored
@@ -79,6 +81,23 @@ class TestSteeringMonitor(OpenpilotTestCase):
     # hands do not hide the minimum speed
     self._start()
     assert self._run(500, REFUSED, 54., pressed=True) == ([99], [])
+
+  def test_screen_is_immediate(self):
+    self._start()
+    # hands at speed: grey from the first frame, no chime or message
+    for eps in (IDLE, REFUSED):
+      assert self._run(1, eps, 90., pressed=True) == ([], [])
+      assert self.monitor.not_steering and not self.monitor.unavailable
+      assert self._run(1, STEERING, 90.) == ([], [])
+      assert not self.monitor.not_steering
+    # slowing down: grey first, the message 1 s later
+    self._run(99, REFUSED, 54.)
+    assert self.monitor.not_steering and not self.monitor.unavailable
+    self._run(1, REFUSED, 54.)
+    assert self.monitor.unavailable
+    # back: colour first, the message leaves 1 s later
+    self._run(1, STEERING, 56.)
+    assert not self.monitor.not_steering and self.monitor.unavailable
 
   def test_not_accepted(self):
     self._start()

@@ -24,8 +24,8 @@ STOCK_PATH_GRADIENT = Gradient(
   stops=[0.0, 0.5, 1.0],
 )
 
-# MADS is active, but the car does not steer
-UNAVAILABLE_PATH_GRADIENT = Gradient(
+# the car reports that it does not steer
+NOT_STEERING_PATH_GRADIENT = Gradient(
   start=(0.0, 1.0),
   end=(0.0, 0.0),
   colors=[rl.Color(200, 200, 200, 170), rl.Color(200, 200, 200, 140), rl.Color(200, 200, 200, 0)],
@@ -286,8 +286,8 @@ class ModelRenderer(Widget, ChevronMetrics, ModelRendererSP):
     if not self._path.projected_points.size:
       return
 
-    if UIStateSP.steering_unavailable(ui_state):
-      draw_polygon(self._rect, self._path.projected_points, gradient=UNAVAILABLE_PATH_GRADIENT)
+    if UIStateSP.not_steering(ui_state):
+      draw_polygon(self._rect, self._path.projected_points, gradient=NOT_STEERING_PATH_GRADIENT)
       return
 
     if ui_state.rainbow_path and self._lateral_active:

@@ -631,7 +631,7 @@ class SelfdriveD:
     icbm.vTarget = self.icbm.v_target
 
     self.button_state_tracker.publish(ss_sp)
-    ss_sp.steeringUnavailable = self.steering_monitor.unavailable
+    ss_sp.notSteering = self.steering_monitor.not_steering
 
     self.pm.send('selfdriveStateSP', ss_sp_msg)
 

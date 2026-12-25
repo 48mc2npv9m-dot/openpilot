@@ -71,7 +71,7 @@ struct SelfdriveStateSP @0x81c2f05a394cf4af {
   intelligentCruiseButtonManagement @1 :IntelligentCruiseButtonManagement;
   buttonsPressed @2 :UInt16;
   buttonsReleaseToggle @3 :UInt16;
-  steeringUnavailable @4 :Bool;  # MADS is active, but the car does not steer
+  notSteering @4 :Bool;  # the car reports that it does not steer, not debounced
 
   enum AudibleAlert {
     none @0;
