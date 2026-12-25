@@ -449,6 +449,31 @@ class TestPsaCautiousSteerSafety(TestPsaExpertSafety):
           self._assert_steers(False, lambda: self._mode_msg(0))
           self._assert_steers(False, lambda: self._user_brake_msg(False))
 
+  def test_mads_pause_messages_lost_while_braking(self):
+    # LIMIT or ASSIST selected during the brake press, then the car's messages are lost and come back: the release does not start steering
+    for mode in (2, 3):
+      for lost in (False, True):
+        with self.subTest(mode=mode, lost=lost):
+          select, deselect = (lambda mode=mode: self._mode_msg(mode)), (lambda: self._mode_msg(0))
+          self._pause_on_brake(mode, False)
+          self._assert_steers(False, deselect)
+          self._assert_steers(False, lambda: self._user_brake_msg(True))
+          self._assert_steers(False, select)
+
+          if lost:
+            self.safety.set_timer(int(3e6))
+            self.safety.safety_tick()
+            self.assertFalse(self._tx(self._angle_cmd_msg(0, True)))
+            self._reset_speed_measurement(20)
+            self._assert_steers(False, select)
+            self._assert_steers(False, lambda: self._user_brake_msg(True))
+          self._assert_steers(not lost, lambda: self._user_brake_msg(False))
+          self._assert_steers(not lost, select)
+
+          # a new request starts it again
+          self._assert_steers(False, deselect)
+          self._assert_steers(True, select)
+
   def test_driver_torque(self):
     for torque in (0, 1.5, 2.5, 2.6, 3.1, 8, -2.5, -2.6, -8):
       for _ in range(6):
