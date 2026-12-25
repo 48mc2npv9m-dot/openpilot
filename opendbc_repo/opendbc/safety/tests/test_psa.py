@@ -388,6 +388,69 @@ class TestPsaCautiousSteerSafety(TestPsaExpertSafety):
       self._rx(self._acc_state_msg(False))
       self.assertFalse(self._tx(self._angle_cmd_msg(0, True)))
 
+  def _mode_msg(self, mode, acc=False):
+    # 0: nothing selected, 2: LIMIT, 3: ASSIST
+    return self.packer.make_can_msg_safety("HS2_DAT_MDD_CMD_452", self.ADAS_BUS, {"LONGITUDINAL_REGULATION_TYPE": mode, "RVV_ACC_ACTIVATION_REQ": acc})
+
+  def _assert_steers(self, steers, msg, frames=5):
+    # the same message several times, as on the bus, steering is checked after each
+    for i in range(frames):
+      self._rx(msg())
+      self.assertEqual(steers, self._tx(self._angle_cmd_msg(0, True)), i)
+      self.assertTrue(self._tx(self._angle_cmd_msg(0, False)))
+
+  def _pause_on_brake(self, mode, acc):
+    self._lateral_only(ALTERNATIVE_EXPERIENCE.ENABLE_MADS | ALTERNATIVE_EXPERIENCE.MADS_PAUSE_LATERAL_ON_BRAKE)
+    self._assert_steers(True, lambda: self._mode_msg(mode, acc))
+
+  def test_mads_pause_on_brake(self):
+    brake, release = (lambda: self._user_brake_msg(True)), (lambda: self._user_brake_msg(False))
+    for mode, acc in ((2, False), (3, False), (3, True)):
+      with self.subTest(mode=mode, acc=acc):
+        select, deselect = (lambda mode=mode: self._mode_msg(mode)), (lambda: self._mode_msg(0))
+
+        # blocked while braking, also when stopping, back after every release
+        self._pause_on_brake(mode, acc)
+        for speed in (20, 5, 0, 20):
+          self._reset_speed_measurement(speed)
+          self._assert_steers(False, brake)
+          self._assert_steers(False, select)
+          self._assert_steers(True, release)
+
+        # deselected without the brake, braking and releasing does not bring it back
+        self._assert_steers(False, deselect)
+        for _ in range(3):
+          self._assert_steers(False, brake)
+          self._assert_steers(False, release)
+        self._assert_steers(True, select)
+
+        # deselected while braking
+        self._assert_steers(False, brake)
+        self._assert_steers(False, deselect)
+        for _ in range(3):
+          self._assert_steers(False, release)
+          self._assert_steers(False, brake)
+
+        # selected while braking, starts with the release
+        self._assert_steers(False, select)
+        self._assert_steers(True, release)
+
+  # KNOWN GAP in the shared MADS code (sunnypilot/mads.h), not fixed here: a request made while paused outlives the deselection
+  @unittest.expectedFailure
+  def test_mads_pause_select_and_deselect_while_braking(self):
+    # LIMIT or ASSIST selected and deselected again during one brake press: nothing is selected at the release
+    for mode in (2, 3):
+      for selected_before in (False, True):
+        with self.subTest(mode=mode, selected_before=selected_before):
+          self._pause_on_brake(mode, False)
+          if not selected_before:
+            self._assert_steers(False, lambda: self._mode_msg(0))
+          self._assert_steers(False, lambda: self._user_brake_msg(True))
+          self._assert_steers(False, lambda: self._mode_msg(0))
+          self._assert_steers(False, lambda mode=mode: self._mode_msg(mode))
+          self._assert_steers(False, lambda: self._mode_msg(0))
+          self._assert_steers(False, lambda: self._user_brake_msg(False))
+
   def test_driver_torque(self):
     for torque in (0, 1.5, 2.5, 2.6, 3.1, 8, -2.5, -2.6, -8):
       for _ in range(6):
