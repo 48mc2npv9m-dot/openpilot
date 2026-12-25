@@ -222,6 +222,14 @@ class TestBrandSteeringModeRestrictions(OpenpilotTestCase):
     assert read_steering_mode_param(CP, CP_SP, params) == MadsSteeringModeOnBrake.DISENGAGE
     params.get.assert_not_called()
 
+  def test_psa_expert_forced_to_disengage(self, mocker):
+    CP = structs.CarParams()
+    CP.brand = "psa"
+    CP.carFingerprint = "PSA_PEUGEOT_EXPERT"
+    CP_SP = structs.CarParamsSP()
+    params = make_params_mock(mocker, {"MadsSteeringMode": MadsSteeringModeOnBrake.REMAIN_ACTIVE})
+    assert read_steering_mode_param(CP, CP_SP, params) == MadsSteeringModeOnBrake.DISENGAGE
+
   def test_tesla_without_vehicle_bus_forced_to_disengage(self, mocker):
     CP = structs.CarParams()
     CP.brand = "tesla"
