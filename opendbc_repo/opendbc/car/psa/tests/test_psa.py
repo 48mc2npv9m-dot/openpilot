@@ -14,6 +14,21 @@ from opendbc.car.vehicle_model import VehicleModel
 class TestPsaExpert(unittest.TestCase):
   FINGERPRINT = {0: {}, 1: {}, 2: {}}
 
+  def _interface(self):
+    CP = CarInterface.get_params(CAR.PSA_PEUGEOT_EXPERT, self.FINGERPRINT, [], False, False, False)
+    CP_SP = CarInterface.get_params_sp(CP, CAR.PSA_PEUGEOT_EXPERT, self.FINGERPRINT, [], False, False, False)
+    CI = CarInterface(CP, CP_SP)
+    CI.update([(1, [])])  # the parser adds a message when it is first read
+    return CI, CANPacker('psa_aee2010_r3')
+
+  def test_steering_pressed(self):
+    for torque, pressed in ((-0.2, False), (1.2, False), (-1.6, False), (1.5, True), (-1.8, True)):
+      CI, packer = self._interface()
+      for i in range(20):
+        ret, _ = CI.update([(int((i + 1) * 1e7), [packer.make_can_msg('STEERING', 0, {'DRIVER_TORQUE': torque})])])
+      self.assertAlmostEqual(ret.steeringTorque, torque + 0.15, places=3)
+      self.assertEqual(ret.steeringPressed, pressed, torque)
+
   def test_fw_match(self):
     fw = structs.CarParams.CarFw(ecu=structs.CarParams.Ecu.abs, fwVersion=b'11116324109000000000', brand='psa', address=0x6ad, subAddress=0)
     self.assertEqual(match_fw_to_car([fw], '\x00' * 17), (True, {CAR.PSA_PEUGEOT_EXPERT}))

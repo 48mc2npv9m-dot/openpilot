@@ -1,7 +1,7 @@
 from opendbc.car import structs, Bus
 from opendbc.can.parser import CANParser
 from opendbc.car.common.conversions import Conversions as CV
-from opendbc.car.psa.values import DBC, CarControllerParams, EpsState, PSAFlags
+from opendbc.car.psa.values import CAR, DBC, CarControllerParams, EpsState, PSAFlags
 from opendbc.car.interfaces import CarStateBase
 
 GearShifter = structs.CarState.GearShifter
@@ -21,6 +21,9 @@ class CarState(CarStateBase):
     self.radar_stale_frames = 0
     self.acc_torque_lost_frames = 0
     self.steering_angle_last = 0.
+    expert = CP.carFingerprint == CAR.PSA_PEUGEOT_EXPERT
+    self.driver_torque_allowance = CarControllerParams.STEER_DRIVER_ALLOWANCE_EXPERT if expert else CarControllerParams.STEER_DRIVER_ALLOWANCE
+    self.driver_torque_offset = CarControllerParams.STEER_DRIVER_OFFSET_EXPERT if expert else 0.
 
   def update(self, can_parsers) -> tuple[structs.CarState, structs.CarStateSP]:
     cp = can_parsers[Bus.main]
@@ -58,8 +61,8 @@ class CarState(CarStateBase):
       self.steering_angle_last = angle
     ret.steeringAngleDeg = self.steering_angle_last
     ret.steeringRateDeg = cp_eps.vl['STEERING_ALT']['RATE'] * (1 - 2 * cp_eps.vl['STEERING_ALT']['RATE_SIGN']) # RATE_SIGN [0,1] to [1,-1]
-    ret.steeringTorque = cp.vl['STEERING']['DRIVER_TORQUE']
-    ret.steeringPressed = self.update_steering_pressed(abs(ret.steeringTorque) > CarControllerParams.STEER_DRIVER_ALLOWANCE, 5)
+    ret.steeringTorque = cp.vl['STEERING']['DRIVER_TORQUE'] - self.driver_torque_offset
+    ret.steeringPressed = self.update_steering_pressed(abs(ret.steeringTorque) > self.driver_torque_allowance, 5)
     self.eps_state = cp.vl['IS_DAT_DIRA']['EPS_STATE_LKA']
     self.eps_active = self.eps_state == EpsState.ACTIVE
     ret.steerFaultTemporary = self.eps_state == EpsState.DEFECT

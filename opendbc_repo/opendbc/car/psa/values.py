@@ -22,6 +22,10 @@ class CarControllerParams:
     MAX_ANGLE_RATE=0.75,  # deg/frame
   )
   STEER_DRIVER_ALLOWANCE = 0.5  # Driver intervention threshold, Nm
+  # Expert: steering friction alone is ~0.7 Nm, the stock LKA gives up at 2.5-3.1 Nm
+  STEER_DRIVER_ALLOWANCE_EXPERT = 1.5  # Nm
+  # Expert: the sensor reads -0.1 to -0.2 Nm at rest with the wheel still
+  STEER_DRIVER_OFFSET_EXPERT = -0.15  # Nm
 
   ACC_STEP = 2  # radar messages are sent at 50 Hz
   ACCEL_MAX = 2.0  # m/s^2
