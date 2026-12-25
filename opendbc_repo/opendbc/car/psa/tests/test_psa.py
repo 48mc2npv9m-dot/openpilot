@@ -83,6 +83,12 @@ class TestPsaExpert(unittest.TestCase):
       sent |= {(addr, bus) for addr, _, bus in can_sends}
     self.assertEqual(sent, {(0x3F2, 0)})
 
+  def test_eps_status(self):
+    for state, refused, idle in ((0, True, False), (1, False, True), (2, False, True), (3, False, False), (4, True, False)):
+      CI, packer = self._interface()
+      _, ret_sp = CI.update([(int(1e7), [packer.make_can_msg('IS_DAT_DIRA', 0, {'EPS_STATE_LKA': state})])])
+      self.assertEqual((ret_sp.steeringRefused, ret_sp.steeringIdle), (refused, idle), state)
+
   def test_steer_at_standstill(self):
     CP = self._interface()[0].CP
     self.assertTrue(CP.steerAtStandstill)

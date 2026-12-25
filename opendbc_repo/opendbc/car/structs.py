@@ -166,3 +166,5 @@ class CarControlSP:
 @auto_dataclass
 class CarStateSP:
   speedLimit: float = auto_field()
+  steeringRefused: bool = auto_field()
+  steeringIdle: bool = auto_field()

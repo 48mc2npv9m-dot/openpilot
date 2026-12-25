@@ -70,6 +70,10 @@ class CarState(CarStateBase):
     self.eps_state = cp.vl['IS_DAT_DIRA']['EPS_STATE_LKA']
     self.eps_active = self.eps_state == EpsState.ACTIVE
     ret.steerFaultTemporary = self.eps_state == EpsState.DEFECT
+    if self.CP.flags & PSAFlags.CAUTIOUS_STEER:
+      # the Expert's EPS is unauthorized below ~55 km/h, and for ~1.6 s after a firm grip
+      ret_sp.steeringRefused = self.eps_state in (EpsState.UNAUTHORIZED, EpsState.DEFECT)
+      ret_sp.steeringIdle = self.eps_state in (EpsState.AUTHORIZED, EpsState.AVAILABLE)
 
     # cruise
     ret.cruiseState.speed = cp_adas.vl['HS2_DAT_MDD_CMD_452']['SPEED_SETPOINT'] * CV.KPH_TO_MS # set to 255 when ACC is off, -2 kph offset from dash speed

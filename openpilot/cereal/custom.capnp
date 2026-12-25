@@ -71,6 +71,7 @@ struct SelfdriveStateSP @0x81c2f05a394cf4af {
   intelligentCruiseButtonManagement @1 :IntelligentCruiseButtonManagement;
   buttonsPressed @2 :UInt16;
   buttonsReleaseToggle @3 :UInt16;
+  steeringUnavailable @4 :Bool;  # MADS is active, but the car does not steer
 
   enum AudibleAlert {
     none @0;
@@ -112,6 +113,7 @@ struct SelfdriveStateSP @0x81c2f05a394cf4af {
 
     promptSingleLow @31;
     promptSingleHigh @32;
+    promptDoubleLow @33;
   }
 }
 
@@ -360,6 +362,9 @@ struct OnroadEventSP @0xda96579883444c35 {
     e2eChime @23;
     laneChangeRoadEdge @24;
     bigModelReady @25;
+    steeringUnavailable @26;
+    steeringDropped @27;
+    steeringRestored @28;
   }
 }
 
@@ -453,6 +458,8 @@ struct BackupManagerSP @0xf98d843bfd7004a3 {
 
 struct CarStateSP @0xb86e6369214c01c8 {
   speedLimit @0 :Float32;
+  steeringRefused @1 :Bool;  # the EPS does not accept steering, both false if the car does not report it
+  steeringIdle @2 :Bool;     # the EPS accepts steering but does not steer
 }
 
 struct LiveMapDataSP @0xf416ec09499d9d19 {
