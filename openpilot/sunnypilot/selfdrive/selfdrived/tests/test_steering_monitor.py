@@ -30,8 +30,8 @@ class TestSteeringMonitor(OpenpilotTestCase):
       CS = SimpleNamespace(vEgo=kph / 3.6, steeringPressed=pressed)
       self.monitor.update(CS, SimpleNamespace(steeringRefused=eps[0], steeringIdle=eps[1]), active, events)
       assert events.has(EventNameSP.steeringUnavailable) == self.monitor.unavailable
-      # the screen follows the car in the same frame, whatever the driver or MADS do
-      assert self.monitor.not_steering == (eps != STEERING)
+      # grey in the same frame, whatever the driver or MADS do
+      assert self.monitor.not_steering or eps == STEERING
       dropped += [i] * events.has(EventNameSP.steeringDropped)
       restored += [i] * events.has(EventNameSP.steeringRestored)
     return dropped, restored
@@ -82,21 +82,30 @@ class TestSteeringMonitor(OpenpilotTestCase):
     self._start()
     assert self._run(500, REFUSED, 54., pressed=True) == ([99], [])
 
-  def test_screen_is_immediate(self):
+  def test_screen(self):
     self._start()
     # hands at speed: grey from the first frame, no chime or message
     for eps in (IDLE, REFUSED):
+      assert not self.monitor.not_steering
       assert self._run(1, eps, 90., pressed=True) == ([], [])
       assert self.monitor.not_steering and not self.monitor.unavailable
-      assert self._run(1, STEERING, 90.) == ([], [])
+      # the colour is back after 0.5 s of steering
+      assert self._run(50, STEERING, 90.) == ([], [])
+      assert self.monitor.not_steering
+      self._run(1, STEERING, 90.)
       assert not self.monitor.not_steering
-    # slowing down: grey first, the message 1 s later
+    # an interruption starts the 0.5 s again
+    for _ in range(5):
+      self._run(1, IDLE, 90., pressed=True)
+      self._run(50, STEERING, 90.)
+      assert self.monitor.not_steering
+    # slowing down: grey at once, the message 1 s later. Back: colour after 0.5 s, the message leaves after 1 s
+    self._start()
     self._run(99, REFUSED, 54.)
     assert self.monitor.not_steering and not self.monitor.unavailable
     self._run(1, REFUSED, 54.)
     assert self.monitor.unavailable
-    # back: colour first, the message leaves 1 s later
-    self._run(1, STEERING, 56.)
+    self._run(51, STEERING, 56.)
     assert not self.monitor.not_steering and self.monitor.unavailable
 
   def test_not_accepted(self):
@@ -104,9 +113,11 @@ class TestSteeringMonitor(OpenpilotTestCase):
     assert self._run(500, IDLE) == ([99], [])
 
   def test_other_cars(self):
-    # nothing reported
+    # nothing reported, never grey
     self.monitor = SteeringMonitor()
-    assert self._run(1000, STEERING, 0.) == ([], [])
+    for _ in range(1000):
+      assert self._run(1, STEERING, 0.) == ([], [])
+      assert not self.monitor.not_steering
 
   def test_alerts(self):
     def alert(name, kph, metric=True):

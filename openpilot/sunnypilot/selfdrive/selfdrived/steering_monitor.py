@@ -11,6 +11,8 @@ from openpilot.common.realtime import DT_CTRL
 EventNameSP = custom.OnroadEventSP.EventName
 
 DEBOUNCE_FRAMES = int(1.0 / DT_CTRL)
+# the screen turns grey at once and gets its colour back after this long of uninterrupted steering
+SCREEN_HOLD_FRAMES = int(0.5 / DT_CTRL)
 # a firm grip makes the EPS refuse for ~1.6 s, the driver knows that openpilot let go
 HANDS_FRAMES = int(2.0 / DT_CTRL)
 # below this a refusal is the EPS's own minimum speed, it lets go at 54-55 km/h and takes over at 55-56 km/h
@@ -18,9 +20,10 @@ LOW_SPEED = 57. * CV.KPH_TO_MS
 
 
 class SteeringMonitor:
-  """Tells when the car does not steer: not_steering at once for the screen, the events only after a debounce"""
+  """Tells when the car does not steer: not_steering for the screen, at once, the events only after a debounce"""
   def __init__(self):
     self.not_steering = False
+    self.screen_frames = 0
     self.unavailable = False
     self.active_prev = False
     self.not_steering_frames = 0
@@ -28,7 +31,9 @@ class SteeringMonitor:
     self.hands_frames = 0
 
   def update(self, CS, CS_SP, active: bool, events_sp) -> None:
-    self.not_steering = not_steering = CS_SP.steeringRefused or CS_SP.steeringIdle
+    not_steering = CS_SP.steeringRefused or CS_SP.steeringIdle
+    self.screen_frames = 0 if not_steering else self.screen_frames + 1
+    self.not_steering = not_steering or (self.not_steering and self.screen_frames <= SCREEN_HOLD_FRAMES)
     low_speed = CS_SP.steeringRefused and CS.vEgo < LOW_SPEED
 
     self.hands_frames = HANDS_FRAMES if CS.steeringPressed else max(self.hands_frames - 1, 0)

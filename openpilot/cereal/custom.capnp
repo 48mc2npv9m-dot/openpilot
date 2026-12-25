@@ -71,7 +71,7 @@ struct SelfdriveStateSP @0x81c2f05a394cf4af {
   intelligentCruiseButtonManagement @1 :IntelligentCruiseButtonManagement;
   buttonsPressed @2 :UInt16;
   buttonsReleaseToggle @3 :UInt16;
-  notSteering @4 :Bool;  # the car reports that it does not steer, not debounced
+  notSteering @4 :Bool;  # the car reports that it does not steer, stays true for the first 0.5 s of steering
 
   enum AudibleAlert {
     none @0;
