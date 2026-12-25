@@ -170,7 +170,6 @@ static void psa_rx_hook(const CANPacket_t *msg) {
 
 // extra limits for the first steering tests, on top of steer_angle_cmd_checks_vm. All angles in 0.1 deg
 static bool psa_cautious_steer_violation(int desired_angle, int angle_last, const AngleSteeringParams params) {
-  static const int MIN_SPEED = 2778;             // 10 km/h
   static const int MAX_DRIVER_TORQUE = 25;       // 2.5 Nm, the stock LKA gives up at 2.5-3.1 Nm
   static const int MAX_ANGLE = 310;
   static const int MAX_ANGLE_DELTA = 3;          // per frame
@@ -178,7 +177,7 @@ static bool psa_cautious_steer_violation(int desired_angle, int angle_last, cons
   static const float MAX_LATERAL_ACCEL = 1.5 + (EARTH_G * AVERAGE_ROAD_ROLL);  // ~2.1 m/s^2
   static const float MAX_LATERAL_JERK = 1.0 + (EARTH_G * AVERAGE_ROAD_ROLL);   // ~1.6 m/s^3
 
-  bool violation = (psa_gear != PSA_GEAR_DRIVE) || (vehicle_speed.min <= MIN_SPEED);
+  bool violation = psa_gear != PSA_GEAR_DRIVE;
   violation |= (torque_driver.max > MAX_DRIVER_TORQUE) || (torque_driver.min < -MAX_DRIVER_TORQUE);
   violation |= safety_max_limit_check(desired_angle, angle_meas.max + MAX_ANGLE_ERROR, angle_meas.min - MAX_ANGLE_ERROR);
 

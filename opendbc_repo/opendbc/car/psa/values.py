@@ -61,7 +61,6 @@ class CautiousSteerParams(CarControllerParams):
   MAX_ANGLE = 30.  # deg, while steering
   MAX_ANGLE_ERROR = 4.  # deg, command ahead of the wheel
   MAX_ANGLE_ERROR_DROP = 5.  # deg, the wheel moves away from the command
-  MIN_SPEED = 11. / 3.6  # m/s, panda blocks up to 10 km/h
   MAX_DRIVER_TORQUE = 2.0  # Nm, at once. steeringPressed is 1.5 Nm for 5 frames
   RESUME_FRAMES = 100  # 1 s without any reason to stop
 
@@ -93,7 +92,7 @@ class PSAFlags(IntFlag):
   MAIN_ON_MODE = 8
   # nothing is sent to the car: no output from the controller, panda in noOutput with the relay closed
   NO_OUTPUT = 16
-  # first steering tests: only in D above 10 km/h, off with the driver's hands, low limits
+  # first steering tests: only in D, off with the driver's hands, low limits
   CAUTIOUS_STEER = 32
 
 

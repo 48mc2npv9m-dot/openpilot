@@ -83,10 +83,10 @@ class TestPsaExpert(unittest.TestCase):
       sent |= {(addr, bus) for addr, _, bus in can_sends}
     self.assertEqual(sent, {(0x3F2, 0)})
 
-  def test_min_steer_speed(self):
+  def test_steer_at_standstill(self):
     CP = self._interface()[0].CP
-    self.assertFalse(CP.steerAtStandstill)
-    self.assertAlmostEqual(CP.minSteerSpeed * 3.6, 11, places=3)
+    self.assertTrue(CP.steerAtStandstill)
+    self.assertEqual(CP.minSteerSpeed, 0)
 
   def test_gear(self):
     G = structs.CarState.GearShifter
@@ -124,18 +124,19 @@ class TestPsaCautiousSteer(unittest.TestCase):
   def _steers(self, n=1, **kwargs):
     return [self._step(**kwargs)['TORQUE_FACTOR'] == 100 for _ in range(n)]
 
-  def test_only_in_drive_above_min_speed(self):
+  def test_only_in_drive_at_any_speed(self):
     G = structs.CarState.GearShifter
     for gear in (G.park, G.reverse, G.neutral, G.unknown):
-      self.assertFalse(any(self._steers(300, gearShifter=gear)))
-    for kph in (0, 5, 10, 10.9):
-      self.assertFalse(any(self._steers(300, kph=kph)))
-    self.assertTrue(self._steers(300, kph=11.5)[-1])
+      for kph in (0, 50):
+        self.assertFalse(any(self._steers(300, gearShifter=gear, kph=kph)))
+    self.assertTrue(self._steers(300, kph=0)[-1])
+    for kph in (0, 5, 10, 30, 10, 0, 0, 5):
+      self.assertTrue(all(self._steers(100, kph=kph, brakePressed=kph < 10, standstill=kph == 0)))
 
   def test_stops_at_once_and_waits(self):
     G = structs.CarState.GearShifter
     for reason in ({'steeringPressed': True}, {'steeringTorque': 2.1}, {'steeringTorque': -2.1}, {'gearShifter': G.neutral},
-                   {'kph': 10.5}, {'vehicleSensorsInvalid': True}, {'angle': 31.}, {'angle': 6.}):
+                   {'vehicleSensorsInvalid': True}, {'angle': 31.}, {'angle': 6.}):
       self.assertTrue(self._steers(300)[-1])
       self.assertFalse(self._steers(1, **reason)[0], reason)
       wait = self._steers(200)

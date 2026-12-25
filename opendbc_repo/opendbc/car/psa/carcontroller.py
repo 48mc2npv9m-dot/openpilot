@@ -48,7 +48,7 @@ class CarController(CarControllerBase):
     """True after RESUME_FRAMES without a reason not to steer"""
     P = CautiousSteerParams
     max_angle = min(get_max_angle_vm(max(CS.out.vEgoRaw, 1), self.VM, P), P.MAX_ANGLE)
-    ok = (CS.out.gearShifter == GearShifter.drive and CS.out.vEgoRaw > P.MIN_SPEED and
+    ok = (CS.out.gearShifter == GearShifter.drive and
           not CS.out.steeringPressed and abs(CS.out.steeringTorque) < P.MAX_DRIVER_TORQUE and
           not CS.out.vehicleSensorsInvalid and abs(CS.out.steeringAngleDeg) < max_angle and
           not (self.lat_active and abs(self.apply_angle_last - CS.out.steeringAngleDeg) > P.MAX_ANGLE_ERROR_DROP))

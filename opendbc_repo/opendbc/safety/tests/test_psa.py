@@ -314,7 +314,7 @@ class TestPsaCautiousSteerSafety(TestPsaExpertSafety):
       self.assertEqual(gear == 3, self._steer())
       self.assertTrue(self._tx(self._angle_cmd_msg(0, False)))
 
-  # the common versions of these three steer at standstill or far from the wheel
+  # the common versions of these steer far from the wheel, or start at standstill
   def test_angle_cmd_when_disabled(self):
     for controls_allowed in (True, False):
       for meas in range(-30, 31, 10):
@@ -329,7 +329,7 @@ class TestPsaCautiousSteerSafety(TestPsaExpertSafety):
 
   def test_angle_violation(self):
     self.safety.set_controls_allowed(True)
-    for speed in (5., 10., 15., 50.):
+    for speed in (0., 1., 5., 10., 15., 50.):
       self._reset_speed_measurement(speed)
       self.assertTrue(self._tx(self._angle_cmd_msg(0, True)))
       for _ in range(20):
@@ -347,10 +347,24 @@ class TestPsaCautiousSteerSafety(TestPsaExpertSafety):
     self._rx(self._gear_msg(3))
     self.assertTrue(self._steer())
 
-  def test_min_speed(self):
-    for kph in (0, 3, 9, 9.9, 10, 10.1, 11, 50, 130):
-      self._reset_speed_measurement(kph / 3.6)
-      self.assertEqual(kph > 10, self._steer(), kph)
+  def test_any_speed(self):
+    for gear in (0, 1, 2, 3):
+      self._rx(self._gear_msg(gear))
+      for kph in (0, 1, 10, 50, 130):
+        self._reset_speed_measurement(kph / 3.6)
+        self.assertEqual(gear == 3, self._steer(), kph)
+
+  def test_mads_standstill(self):
+    # ACC brakes to a stop, holds and drives off, steering stays allowed until the mode is deselected
+    self._lateral_only(ALTERNATIVE_EXPERIENCE.ENABLE_MADS)
+    self._rx(self._pcm_status_msg(True))
+    for speed, brake, acc in ((5, False, True), (0, False, True), (0, True, True), (0, True, False), (0, False, False), (0, False, True), (5, False, True)):
+      self._reset_speed_measurement(speed)
+      self._rx(self._user_brake_msg(brake))
+      self._rx(self._pcm_status_msg(acc))
+      self.assertTrue(self._tx(self._angle_cmd_msg(0, True)), (speed, brake, acc))
+    self._rx(self._acc_state_msg(False))
+    self.assertFalse(self._tx(self._angle_cmd_msg(0, True)))
 
   def _lateral_only(self, alternative_experience):
     self.safety.set_safety_hooks(self.SAFETY_MODEL, self.SAFETY_PARAM)
@@ -395,7 +409,7 @@ class TestPsaCautiousSteerSafety(TestPsaExpertSafety):
       self.assertEqual(factor in (0, 100), self._tx(msg))
 
   def test_lateral_accel_limit(self):
-    for speed in np.linspace(4, 40, 100):
+    for speed in np.linspace(1, 40, 100):
       speed = self._round_speed(speed)
       self._reset_speed_measurement(speed + 1)
       max_can = min(self._max_can(get_max_angle_vm(speed, self.VM, self.LIMITS)), 310)
@@ -404,7 +418,7 @@ class TestPsaCautiousSteerSafety(TestPsaExpertSafety):
         self.assertFalse(self._steer((max_can + 1) * sign / 10))
 
   def test_lateral_jerk_limit(self):
-    for speed in np.linspace(4, 40, 100):
+    for speed in np.linspace(1, 40, 100):
       speed = self._round_speed(speed)
       self._reset_speed_measurement(speed + 1)
       max_delta = min(self._max_can(get_max_angle_delta_vm(speed, self.VM, self.LIMITS)), 3)
@@ -420,7 +434,6 @@ class TestPsaCautiousSteerSafety(TestPsaExpertSafety):
     self.assertLess(CautiousSteerParams.ANGLE_LIMITS.MAX_ANGLE_RATE, 0.3)
     self.assertLess(CautiousSteerParams.MAX_ANGLE_ERROR_DROP, 6)
     self.assertLess(CautiousSteerParams.MAX_ANGLE, 31)
-    self.assertGreater(CautiousSteerParams.MIN_SPEED * 3.6, 10)
     self.assertLess(CautiousSteerParams.MAX_DRIVER_TORQUE, 2.5)
 
 
