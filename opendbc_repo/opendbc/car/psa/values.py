@@ -105,7 +105,7 @@ class CAR(Platforms):
     [PSACarDocs("Peugeot Expert 2024")],
     # ratio and stiffness fitted on two drives, 20-95 km/h, yaw rate against STEERING_ALT
     CarSpecs(wheelbase=3.275, steerRatio=18.2, tireStiffnessFactor=0.45),
-    flags=PSAFlags.GAS_CMM | PSAFlags.MAIN_ON_MODE | PSAFlags.NO_OUTPUT,
+    flags=PSAFlags.GAS_CMM | PSAFlags.MAIN_ON_MODE,
   )
 
 

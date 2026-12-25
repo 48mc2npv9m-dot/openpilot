@@ -7,7 +7,7 @@ from opendbc.car.fw_versions import match_fw_to_car
 from opendbc.car.lateral import get_max_angle_delta_vm, get_max_angle_vm
 from opendbc.car.psa.carcontroller import CarController, get_safety_CP
 from opendbc.car.psa.interface import CarInterface
-from opendbc.car.psa.values import CAR, CarControllerParams
+from opendbc.car.psa.values import CAR, CarControllerParams, PSASafetyFlags
 from opendbc.car.vehicle_model import VehicleModel
 
 
@@ -71,15 +71,17 @@ class TestPsaExpert(unittest.TestCase):
       self.assertEqual(ret.cruiseState.available, mode != 0)
       self.assertEqual(ret.cruiseState.enabled, active == 1)
 
-  def test_no_output(self):
-    # nothing is sent to the car, whatever openpilot requests
+  def test_steering_output(self):
+    # only the LKA message is sent, and only with the flags of the Expert in the panda
     CI, _ = self._interface()
-    self.assertEqual([c.safetyModel for c in CI.CP.safetyConfigs], [structs.CarParams.SafetyModel.noOutput])
+    self.assertEqual([(c.safetyModel, c.safetyParam) for c in CI.CP.safetyConfigs],
+                     [(structs.CarParams.SafetyModel.psa, PSASafetyFlags.GAS_CMM | PSASafetyFlags.MAIN_ON_MODE)])
     CC = structs.CarControl(enabled=True, latActive=True, longActive=True)
-    CC.actuators.steeringAngleDeg = 20.
+    sent = set()
     for i in range(300):
       _, can_sends = CI.apply(CC.as_reader(), structs.CarControlSP(), int(i * 1e7))
-      self.assertEqual(can_sends, [])
+      sent |= {(addr, bus) for addr, _, bus in can_sends}
+    self.assertEqual(sent, {(0x3F2, 0)})
 
   def test_no_longitudinal(self):
     for alpha_long in (False, True):
