@@ -435,8 +435,6 @@ class TestPsaCautiousSteerSafety(TestPsaExpertSafety):
         self._assert_steers(False, select)
         self._assert_steers(True, release)
 
-  # KNOWN GAP in the shared MADS code (sunnypilot/mads.h), not fixed here: a request made while paused outlives the deselection
-  @unittest.expectedFailure
   def test_mads_pause_select_and_deselect_while_braking(self):
     # LIMIT or ASSIST selected and deselected again during one brake press: nothing is selected at the release
     for mode in (2, 3):

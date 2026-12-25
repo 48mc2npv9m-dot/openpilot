@@ -92,6 +92,8 @@ inline void m_update_control_state(void) {
 
   // Primary control blockers - these prevent any further control processing
   if (m_mads_state.acc_main.transition == MADS_EDGE_FALLING) {
+    // a request made while paused must not outlive ACC main
+    m_mads_state.controls_requested_lateral = false;
     mads_exit_controls(MADS_DISENGAGE_REASON_ACC_MAIN_OFF);
     allowed = false;  // No matter what, no further control processing on this cycle
   }
