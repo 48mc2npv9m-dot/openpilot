@@ -169,10 +169,11 @@ extern inline void mads_set_system_state(const bool enabled, const bool disengag
 inline void mads_exit_controls(const DisengageReason reason) {
   // Always track this as a pending reason
   m_mads_state.current_disengage.pending_reasons |= reason;
+  // a request that waits for the brake release must not outlive this, whether steering is allowed right now or not
+  m_mads_state.controls_requested_lateral = false;
 
   if (controls_allowed_lateral) {
     m_mads_state.current_disengage.active_reason = reason;
-    m_mads_state.controls_requested_lateral = false;
     controls_allowed_lateral = false;
   }
 }
