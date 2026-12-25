@@ -111,6 +111,10 @@ class UIStateSP:
     return self.onroad_brightness in (OnroadBrightness.AUTO, OnroadBrightness.AUTO_DARK)
 
   @staticmethod
+  def steering_unavailable(_ui_state) -> bool:
+    return _ui_state.sm.valid["selfdriveStateSP"] and _ui_state.sm["selfdriveStateSP"].steeringUnavailable
+
+  @staticmethod
   def lateral_active(_ui_state) -> bool:
     if _ui_state.sm.valid["selfdriveStateSP"]:
       mads = _ui_state.sm["selfdriveStateSP"].mads

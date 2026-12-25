@@ -9,6 +9,7 @@ from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.selfdrive.controls.radard import RADAR_TO_CAMERA
 from openpilot.selfdrive.locationd.calibrationd import HEIGHT_INIT
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
+from openpilot.selfdrive.ui.sunnypilot.ui_state import UIStateSP
 from openpilot.selfdrive.ui.mici.onroad import blend_colors
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.shader_polygon import draw_polygon, Gradient
@@ -26,6 +27,14 @@ STOCK_PATH_GRADIENT = Gradient(
   start=(0.0, 1.0),
   end=(0.0, 0.0),
   colors=[rl.Color(13, 248, 122, 102), rl.Color(114, 255, 92, 89), rl.Color(114, 255, 92, 0)],
+  stops=[0.0, 0.5, 1.0],
+)
+
+# MADS is active, but the car does not steer
+UNAVAILABLE_PATH_GRADIENT = Gradient(
+  start=(0.0, 1.0),
+  end=(0.0, 0.0),
+  colors=[rl.Color(200, 200, 200, 170), rl.Color(200, 200, 200, 140), rl.Color(200, 200, 200, 0)],
   stops=[0.0, 0.5, 1.0],
 )
 
@@ -278,12 +287,14 @@ class ModelRenderer(Widget, ModelRendererSP):
   def _get_ll_color(self, prob: float, adjacent: bool, left: bool):
     alpha = np.clip(prob, 0.0, 0.7)
     if adjacent:
-      _base_color = LANE_LINE_COLORS.get(ui_state.status, LANE_LINE_COLORS[UIStatus.DISENGAGED])
+      steering_unavailable = UIStateSP.steering_unavailable(ui_state)
+      status = UIStatus.DISENGAGED if steering_unavailable else ui_state.status
+      _base_color = LANE_LINE_COLORS.get(status, LANE_LINE_COLORS[UIStatus.DISENGAGED])
       color = rl.Color(_base_color.r, _base_color.g, _base_color.b, int(alpha * 255))
 
       # turn adjacent lls orange if torque is high
       torque = self._torque_filter.x
-      high_torque = abs(torque) > 0.6
+      high_torque = abs(torque) > 0.6 and not steering_unavailable
       if high_torque and (left == (torque > 0)):
         color = blend_colors(
           color,
@@ -321,11 +332,15 @@ class ModelRenderer(Widget, ModelRendererSP):
     if not self._path.projected_points.size:
       return
 
+    path_pts = self._path.projected_points + np.array([self._rect.x, self._rect.y], dtype=np.float32)
+
+    if UIStateSP.steering_unavailable(ui_state):
+      draw_polygon(self._rect, path_pts, gradient=UNAVAILABLE_PATH_GRADIENT)
+      return
+
     if ui_state.rainbow_path:
       self.rainbow_path.draw_rainbow_path(self._rect, self._path)
       return
-
-    path_pts = self._path.projected_points + np.array([self._rect.x, self._rect.y], dtype=np.float32)
 
     if ui_state.status == UIStatus.DISENGAGED:
       draw_polygon(self._rect, path_pts, rl.Color(0, 0, 0, 90))

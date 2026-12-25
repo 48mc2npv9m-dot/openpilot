@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from openpilot.common.params import Params
 from openpilot.selfdrive.locationd.calibrationd import HEIGHT_INIT
 from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.selfdrive.ui.sunnypilot.ui_state import UIStateSP
 from openpilot.system.ui.lib.shader_polygon import draw_polygon, Gradient
 from openpilot.system.ui.widgets import Widget
 
@@ -20,6 +21,14 @@ STOCK_PATH_GRADIENT = Gradient(
   start=(0.0, 1.0),
   end=(0.0, 0.0),
   colors=[rl.Color(13, 248, 122, 102), rl.Color(114, 255, 92, 89), rl.Color(114, 255, 92, 0)],
+  stops=[0.0, 0.5, 1.0],
+)
+
+# MADS is active, but the car does not steer
+UNAVAILABLE_PATH_GRADIENT = Gradient(
+  start=(0.0, 1.0),
+  end=(0.0, 0.0),
+  colors=[rl.Color(200, 200, 200, 170), rl.Color(200, 200, 200, 140), rl.Color(200, 200, 200, 0)],
   stops=[0.0, 0.5, 1.0],
 )
 
@@ -275,6 +284,10 @@ class ModelRenderer(Widget, ChevronMetrics, ModelRendererSP):
 
   def _draw_path(self):
     if not self._path.projected_points.size:
+      return
+
+    if UIStateSP.steering_unavailable(ui_state):
+      draw_polygon(self._rect, self._path.projected_points, gradient=UNAVAILABLE_PATH_GRADIENT)
       return
 
     if ui_state.rainbow_path and self._lateral_active:
