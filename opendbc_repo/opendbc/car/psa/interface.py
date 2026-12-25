@@ -24,9 +24,12 @@ class CarInterface(CarInterfaceBase):
       ret.safetyConfigs[0].safetyParam |= PSASafetyFlags.EPS_CAM_BUS.value
     if ret.flags & PSAFlags.GAS_CMM:
       ret.safetyConfigs[0].safetyParam |= PSASafetyFlags.GAS_CMM.value
+    if ret.flags & PSAFlags.MAIN_ON_MODE:
+      ret.safetyConfigs[0].safetyParam |= PSASafetyFlags.MAIN_ON_MODE.value
+    if ret.flags & PSAFlags.NO_OUTPUT:
+      ret.safetyConfigs = [get_safety_config(structs.CarParams.SafetyModel.noOutput)]
 
-    # steering and the EPS bus are not validated on the Expert
-    ret.dashcamOnly = candidate == CAR.PSA_PEUGEOT_EXPERT
+    ret.dashcamOnly = False
 
     # lagd learns 0.25-0.3 s on the 508 and 0.35-0.45 s on the 208
     ret.steerActuatorDelay = 0.1 if candidate == CAR.PSA_PEUGEOT_508 else 0.3

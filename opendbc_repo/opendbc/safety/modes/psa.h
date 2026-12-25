@@ -22,6 +22,7 @@
 #define PSA_PARAM_LONGITUDINAL 1U
 #define PSA_PARAM_EPS_CAM_BUS 2U
 #define PSA_PARAM_GAS_CMM 4U
+#define PSA_PARAM_MAIN_ON_MODE 8U
 
 // the 508 has the EPS on the camera bus
 #define PSA_RX_CHECKS(eps_bus)                                                                                                                                         \
@@ -46,6 +47,7 @@
 static uint32_t psa_eps_bus = PSA_MAIN_BUS;
 static bool psa_longitudinal = false;
 static bool psa_gas_cmm = false;
+static bool psa_main_on_mode = false;
 static bool psa_angle_valid = true;
 
 static uint8_t psa_get_counter(const CANPacket_t *msg) {
@@ -130,8 +132,11 @@ static void psa_rx_hook(const CANPacket_t *msg) {
     if (psa_longitudinal) {
       acc_main_on = true;
     }
+    if (psa_main_on_mode) {
+      acc_main_on = (msg->data[0U] & 0x3U) != 0U;  // LONGITUDINAL_REGULATION_TYPE, LIMIT or ASSIST
+    }
   }
-  if (msg_matches(msg, PSA_HS2_DYN1_MDD_ETAT_2B6, PSA_ADAS_BUS)) {
+  if (msg_matches(msg, PSA_HS2_DYN1_MDD_ETAT_2B6, PSA_ADAS_BUS) && !psa_main_on_mode) {
     acc_main_on = (msg->data[3U] & 0xFU) > 2U;  // ACC_STATUS above inhibited
   }
 
@@ -259,6 +264,7 @@ static safety_config psa_init(uint16_t param) {
 
   psa_eps_bus = GET_FLAG(param, PSA_PARAM_EPS_CAM_BUS) ? PSA_CAM_BUS : PSA_MAIN_BUS;
   psa_gas_cmm = GET_FLAG(param, PSA_PARAM_GAS_CMM);
+  psa_main_on_mode = GET_FLAG(param, PSA_PARAM_MAIN_ON_MODE);
   psa_angle_valid = true;
   // openpilot long is not validated on the Expert
   psa_longitudinal = GET_FLAG(param, PSA_PARAM_LONGITUDINAL) && !psa_gas_cmm;

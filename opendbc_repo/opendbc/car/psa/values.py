@@ -62,6 +62,7 @@ class PSASafetyFlags(IntFlag):
   LONG_CONTROL = 1
   EPS_CAM_BUS = 2
   GAS_CMM = 4
+  MAIN_ON_MODE = 8
 
 
 class PSAFlags(IntFlag):
@@ -71,6 +72,10 @@ class PSAFlags(IntFlag):
   EV = 2
   # the BSI leaves the gas pedal in DRIVER at 0, read the CMM's on the ADAS bus
   GAS_CMM = 4
+  # cruise main is on with LIMIT or ASSIST selected, ACC_STATUS also changes with the brake
+  MAIN_ON_MODE = 8
+  # nothing is sent to the car: no output from the controller, panda in noOutput with the relay closed
+  NO_OUTPUT = 16
 
 
 @dataclass
@@ -100,7 +105,7 @@ class CAR(Platforms):
     [PSACarDocs("Peugeot Expert 2024")],
     # ratio and stiffness fitted on two drives, 20-95 km/h, yaw rate against STEERING_ALT
     CarSpecs(wheelbase=3.275, steerRatio=18.2, tireStiffnessFactor=0.45),
-    flags=PSAFlags.GAS_CMM,
+    flags=PSAFlags.GAS_CMM | PSAFlags.MAIN_ON_MODE | PSAFlags.NO_OUTPUT,
   )
 
 

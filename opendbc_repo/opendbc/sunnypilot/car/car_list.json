@@ -3056,6 +3056,16 @@
     ],
     "package": "Adaptive Cruise Control (ACC) & Lane Assist"
   },
+  "Peugeot Expert 2024": {
+    "platform": "PSA_PEUGEOT_EXPERT",
+    "make": "Peugeot",
+    "brand": "psa",
+    "model": "Expert",
+    "year": [
+      "2024"
+    ],
+    "package": "Adaptive Cruise Control (ACC) & Lane Assist"
+  },
   "Porsche Macan 2017-24": {
     "platform": "PORSCHE_MACAN_MK1",
     "make": "Porsche",

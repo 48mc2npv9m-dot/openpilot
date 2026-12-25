@@ -263,6 +263,27 @@ class TestPsaGasCmmSafety(TestPsaSafetyBase):
       self.assertEqual(gas, self.safety.get_gas_pressed_prev())
 
 
+class TestPsaExpertSafety(TestPsaGasCmmSafety):
+  SAFETY_PARAM = PSASafetyFlags.GAS_CMM.value | PSASafetyFlags.MAIN_ON_MODE.value
+
+  def _pcm_status_msg(self, enable):
+    # ASSIST selected, ACC active or paused
+    values = {"RVV_ACC_ACTIVATION_REQ": enable, "LONGITUDINAL_REGULATION_TYPE": 3}
+    return self.packer.make_can_msg_safety("HS2_DAT_MDD_CMD_452", self.ADAS_BUS, values)
+
+  def _acc_state_msg(self, enabled):
+    values = {"LONGITUDINAL_REGULATION_TYPE": 2 if enabled else 0}
+    return self.packer.make_can_msg_safety("HS2_DAT_MDD_CMD_452", self.ADAS_BUS, values)
+
+  def test_main_on_mode(self):
+    # LIMIT (2) and ASSIST (3) are main on, the radar's ACC status does not matter
+    for mode in range(4):
+      self.assertTrue(self._rx(self.packer.make_can_msg_safety("HS2_DAT_MDD_CMD_452", self.ADAS_BUS, {"LONGITUDINAL_REGULATION_TYPE": mode})))
+      for status in range(8):
+        self.assertTrue(self._rx(self.packer.make_can_msg_safety("HS2_DYN1_MDD_ETAT_2B6", self.ADAS_BUS, {"ACC_STATUS": status})))
+        self.assertEqual(mode != 0, self.safety.get_acc_main_on())
+
+
 class TestPsaGasCmmEpsCamBusSafety(TestPsaGasCmmSafety):
   SAFETY_PARAM = PSASafetyFlags.GAS_CMM.value | PSASafetyFlags.EPS_CAM_BUS.value
   EPS_BUS = TestPsaSafetyBase.CAM_BUS

@@ -43,6 +43,13 @@ class CarController(CarControllerBase):
   def update(self, CC, CC_SP, CS, now_nanos):
     can_sends = []
     actuators = CC.actuators
+
+    if self.CP.flags & PSAFlags.NO_OUTPUT:
+      new_actuators = actuators.as_builder()
+      new_actuators.steeringAngleDeg = CS.out.steeringAngleDeg
+      self.frame += 1
+      return new_actuators, []
+
     if len(CC.orientationNED) == 3:
       self.pitch.update(CC.orientationNED[1])
 

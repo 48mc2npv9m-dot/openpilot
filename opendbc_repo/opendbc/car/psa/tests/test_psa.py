@@ -7,7 +7,7 @@ from opendbc.car.fw_versions import match_fw_to_car
 from opendbc.car.lateral import get_max_angle_delta_vm, get_max_angle_vm
 from opendbc.car.psa.carcontroller import CarController, get_safety_CP
 from opendbc.car.psa.interface import CarInterface
-from opendbc.car.psa.values import CAR, CarControllerParams, PSASafetyFlags
+from opendbc.car.psa.values import CAR, CarControllerParams
 from opendbc.car.vehicle_model import VehicleModel
 
 
@@ -36,7 +36,6 @@ class TestPsaExpert(unittest.TestCase):
   def test_gas_pressed(self):
     CP = CarInterface.get_params(CAR.PSA_PEUGEOT_EXPERT, self.FINGERPRINT, [], False, False, False)
     CP_SP = CarInterface.get_params_sp(CP, CAR.PSA_PEUGEOT_EXPERT, self.FINGERPRINT, [], False, False, False)
-    self.assertTrue(CP.safetyConfigs[0].safetyParam & PSASafetyFlags.GAS_CMM)
     CI, packer = CarInterface(CP, CP_SP), CANPacker('psa_aee2010_r3')
     for i, pedal in enumerate((0, 0.5, 40, 0)):
       msg = packer.make_can_msg('Dyn5_CMM', 1, {'P334_ACCPed_Position': pedal, 'COUNTER': i})
@@ -63,10 +62,28 @@ class TestPsaExpert(unittest.TestCase):
       self.assertGreater(get_max_angle_vm(speed, VM, CarControllerParams), get_max_angle_vm(speed, VM_safety, CarControllerParams))
       self.assertGreater(get_max_angle_delta_vm(speed, VM, CarControllerParams), get_max_angle_delta_vm(speed, VM_safety, CarControllerParams))
 
-  def test_dashcam_only(self):
+  def test_main_on_mode(self):
+    # LIMIT (2) and ASSIST (3) make cruise available for MADS, only ACC enables it
+    CI, packer = self._interface()
+    for i, (mode, active) in enumerate(((0, 0), (2, 0), (0, 0), (3, 0), (3, 1))):
+      msg = packer.make_can_msg('HS2_DAT_MDD_CMD_452', 1, {'LONGITUDINAL_REGULATION_TYPE': mode, 'RVV_ACC_ACTIVATION_REQ': active, 'COUNTER': i})
+      ret, _ = CI.update([(int((i + 1) * 5e7), [msg])])
+      self.assertEqual(ret.cruiseState.available, mode != 0)
+      self.assertEqual(ret.cruiseState.enabled, active == 1)
+
+  def test_no_output(self):
+    # nothing is sent to the car, whatever openpilot requests
+    CI, _ = self._interface()
+    self.assertEqual([c.safetyModel for c in CI.CP.safetyConfigs], [structs.CarParams.SafetyModel.noOutput])
+    CC = structs.CarControl(enabled=True, latActive=True, longActive=True)
+    CC.actuators.steeringAngleDeg = 20.
+    for i in range(300):
+      _, can_sends = CI.apply(CC.as_reader(), structs.CarControlSP(), int(i * 1e7))
+      self.assertEqual(can_sends, [])
+
+  def test_no_longitudinal(self):
     for alpha_long in (False, True):
       CP = CarInterface.get_params(CAR.PSA_PEUGEOT_EXPERT, self.FINGERPRINT, [], alpha_long, False, False)
-      self.assertTrue(CP.dashcamOnly)
       self.assertFalse(CP.alphaLongitudinalAvailable)
       self.assertFalse(CP.openpilotLongitudinalControl)
 
