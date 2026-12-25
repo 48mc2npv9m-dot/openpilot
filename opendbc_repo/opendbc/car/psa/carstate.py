@@ -13,6 +13,10 @@ ACC_TORQUE_LOST_FRAMES = 100
 # 0x7FFF is 3276.7 deg
 STEER_ANGLE_VALID_MAX = 3276  # deg
 
+# Dyn_V2_BVMP P287_Com_stGearRat, seen on three drives of an Expert: 0, 1 and 3. 2 is taken as neutral
+EXPERT_GEARS = {0: GearShifter.park, 1: GearShifter.reverse, 2: GearShifter.neutral, 3: GearShifter.drive}
+
+
 class CarState(CarStateBase):
   def __init__(self, CP, CP_SP):
     super().__init__(CP, CP_SP)
@@ -96,7 +100,9 @@ class CarState(CarStateBase):
     ret.accFaulted = ret.accFaulted or self.acc_torque_lost_frames > ACC_TORQUE_LOST_FRAMES
 
     # gear
-    if bool(cp_cam.vl['Dat_BSI']['P103_Com_bRevGear']):
+    if self.CP.flags & PSAFlags.CAUTIOUS_STEER:
+      ret.gearShifter = EXPERT_GEARS.get(int(cp.vl['Dyn_V2_BVMP']['P287_Com_stGearRat']), GearShifter.unknown)
+    elif bool(cp_cam.vl['Dat_BSI']['P103_Com_bRevGear']):
       ret.gearShifter = GearShifter.reverse
     else:
       ret.gearShifter = GearShifter.drive

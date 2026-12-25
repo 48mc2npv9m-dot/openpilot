@@ -2,7 +2,7 @@ from opendbc.car import structs, get_safety_config
 from opendbc.car.interfaces import CarInterfaceBase
 from opendbc.car.psa.carcontroller import CarController
 from opendbc.car.psa.carstate import CarState
-from opendbc.car.psa.values import CAR, PSAFlags, PSASafetyFlags
+from opendbc.car.psa.values import CAR, CautiousSteerParams, PSAFlags, PSASafetyFlags
 
 TransmissionType = structs.CarParams.TransmissionType
 
@@ -26,6 +26,8 @@ class CarInterface(CarInterfaceBase):
       ret.safetyConfigs[0].safetyParam |= PSASafetyFlags.GAS_CMM.value
     if ret.flags & PSAFlags.MAIN_ON_MODE:
       ret.safetyConfigs[0].safetyParam |= PSASafetyFlags.MAIN_ON_MODE.value
+    if ret.flags & PSAFlags.CAUTIOUS_STEER:
+      ret.safetyConfigs[0].safetyParam |= PSASafetyFlags.CAUTIOUS_STEER.value
     if ret.flags & PSAFlags.NO_OUTPUT:
       ret.safetyConfigs = [get_safety_config(structs.CarParams.SafetyModel.noOutput)]
 
@@ -35,6 +37,9 @@ class CarInterface(CarInterfaceBase):
     ret.steerActuatorDelay = 0.1 if candidate == CAR.PSA_PEUGEOT_508 else 0.3
     ret.steerLimitTimer = 0.1
     ret.steerAtStandstill = True
+    if ret.flags & PSAFlags.CAUTIOUS_STEER:
+      ret.steerAtStandstill = False
+      ret.minSteerSpeed = CautiousSteerParams.MIN_SPEED
 
     ret.steerControlType = structs.CarParams.SteerControlType.angle
     ret.radarUnavailable = True

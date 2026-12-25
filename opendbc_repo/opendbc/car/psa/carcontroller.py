@@ -6,9 +6,10 @@ from opendbc.car.common.filter_simple import FirstOrderFilter
 from opendbc.car.lateral import apply_steer_angle_limits_vm, get_max_angle_vm
 from opendbc.car.interfaces import CarControllerBase
 from opendbc.car.psa.psacan import AccMode, create_disable_radar, create_HS2_DYN1_MDD_ETAT_2B6, create_HS2_DYN_MDD_ETAT_2F6, create_lka_steering
-from opendbc.car.psa.values import CarControllerParams, EpsState, PSAFlags
+from opendbc.car.psa.values import CarControllerParams, CautiousSteerParams, EpsState, PSAFlags
 from opendbc.car.vehicle_model import VehicleModel
 
+GearShifter = structs.CarState.GearShifter
 LongCtrlState = structs.CarControl.Actuators.LongControlState
 
 # pandad blocks the radar messages until it leaves ELM327 mode
@@ -39,6 +40,20 @@ class CarController(CarControllerBase):
     # the body pitches with the car's own accel, unfiltered that feeds back into the grade compensation
     self.pitch = FirstOrderFilter(0., 1.0, DT_CTRL)
     self.torque_last = None
+    self.cautious = bool(CP.flags & PSAFlags.CAUTIOUS_STEER)
+    self.params = CautiousSteerParams if self.cautious else CarControllerParams
+    self.steer_ok_frames = 0
+
+  def cautious_steer_allowed(self, CS):
+    """True after RESUME_FRAMES without a reason not to steer"""
+    P = CautiousSteerParams
+    max_angle = min(get_max_angle_vm(max(CS.out.vEgoRaw, 1), self.VM, P), P.MAX_ANGLE)
+    ok = (CS.out.gearShifter == GearShifter.drive and CS.out.vEgoRaw > P.MIN_SPEED and not CS.out.brakePressed and
+          not CS.out.steeringPressed and abs(CS.out.steeringTorque) < P.MAX_DRIVER_TORQUE and
+          not CS.out.vehicleSensorsInvalid and abs(CS.out.steeringAngleDeg) < max_angle and
+          not (self.lat_active and abs(self.apply_angle_last - CS.out.steeringAngleDeg) > P.MAX_ANGLE_ERROR_DROP))
+    self.steer_ok_frames = self.steer_ok_frames + 1 if ok else 0
+    return self.steer_ok_frames > P.RESUME_FRAMES
 
   def update(self, CC, CC_SP, CS, now_nanos):
     can_sends = []
@@ -56,13 +71,18 @@ class CarController(CarControllerBase):
     # lateral control
     if self.frame % CarControllerParams.STEER_STEP == 0:
       # don't take over a curve steered beyond the lateral accel limit, safety would block the unwind
-      max_angle = get_max_angle_vm(max(CS.out.vEgoRaw, 1), self.VM, CarControllerParams)
-      self.lat_active = CC.latActive and (self.lat_active or abs(CS.out.steeringAngleDeg) < max_angle)
+      max_angle = get_max_angle_vm(max(CS.out.vEgoRaw, 1), self.VM, self.params)
+      steer_allowed = not self.cautious or self.cautious_steer_allowed(CS)
+      self.lat_active = CC.latActive and steer_allowed and (self.lat_active or abs(CS.out.steeringAngleDeg) < max_angle)
 
       # aim at the wheel until the EPS takes over, so it starts from where the wheel is
       target = actuators.steeringAngleDeg if CS.eps_active else CS.out.steeringAngleDeg
+      if self.cautious:
+        target = float(np.clip(target, CS.out.steeringAngleDeg - CautiousSteerParams.MAX_ANGLE_ERROR,
+                               CS.out.steeringAngleDeg + CautiousSteerParams.MAX_ANGLE_ERROR))
+        target = float(np.clip(target, -CautiousSteerParams.MAX_ANGLE, CautiousSteerParams.MAX_ANGLE))
       apply_angle = apply_steer_angle_limits_vm(target, self.apply_angle_last, CS.out.vEgoRaw, CS.out.steeringAngleDeg,
-                                                self.lat_active, CarControllerParams, self.VM)
+                                                self.lat_active, self.params, self.VM)
 
       # the EPS disengages on driver override, re-engage with READY -> AUTHORIZED -> ACTIVE
       # the 508 EPS needs each step held, and ACTIVE held while it reports authorized

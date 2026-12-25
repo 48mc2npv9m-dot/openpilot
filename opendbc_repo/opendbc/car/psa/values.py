@@ -50,6 +50,22 @@ class CarControllerParams:
   EV_BRAKE_OFF_ACCEL = -0.25  # m/s^2
 
 
+class CautiousSteerParams(CarControllerParams):
+  # panda allows slightly more in every one of these, see psa.h
+  ANGLE_LIMITS: AngleSteeringLimitsVM = AngleSteeringLimitsVM(
+    390,  # deg
+    MAX_LATERAL_ACCEL=1.5,  # m/s^2
+    MAX_LATERAL_JERK=1.0,  # m/s^3
+    MAX_ANGLE_RATE=0.2,  # deg/frame, 20 deg/s
+  )
+  MAX_ANGLE = 30.  # deg, while steering
+  MAX_ANGLE_ERROR = 4.  # deg, command ahead of the wheel
+  MAX_ANGLE_ERROR_DROP = 5.  # deg, the wheel moves away from the command
+  MIN_SPEED = 11. / 3.6  # m/s, panda blocks up to 10 km/h
+  MAX_DRIVER_TORQUE = 2.0  # Nm, at once. steeringPressed is 1.5 Nm for 5 frames
+  RESUME_FRAMES = 100  # 1 s without any reason to stop
+
+
 class EpsState(IntEnum):
   UNAUTHORIZED = 0
   AUTHORIZED = 1
@@ -63,6 +79,7 @@ class PSASafetyFlags(IntFlag):
   EPS_CAM_BUS = 2
   GAS_CMM = 4
   MAIN_ON_MODE = 8
+  CAUTIOUS_STEER = 32
 
 
 class PSAFlags(IntFlag):
@@ -76,6 +93,8 @@ class PSAFlags(IntFlag):
   MAIN_ON_MODE = 8
   # nothing is sent to the car: no output from the controller, panda in noOutput with the relay closed
   NO_OUTPUT = 16
+  # first steering tests: only in D above 10 km/h, off with the brake or the driver's hands, low limits
+  CAUTIOUS_STEER = 32
 
 
 @dataclass
@@ -105,7 +124,7 @@ class CAR(Platforms):
     [PSACarDocs("Peugeot Expert 2024")],
     # ratio and stiffness fitted on two drives, 20-95 km/h, yaw rate against STEERING_ALT
     CarSpecs(wheelbase=3.275, steerRatio=18.2, tireStiffnessFactor=0.45),
-    flags=PSAFlags.GAS_CMM | PSAFlags.MAIN_ON_MODE,
+    flags=PSAFlags.GAS_CMM | PSAFlags.MAIN_ON_MODE | PSAFlags.CAUTIOUS_STEER,
   )
 
 

@@ -9,6 +9,7 @@
 #define PSA_HS2_DYN_ABR_38D       909U  // RX from UC_FREIN, speed
 #define PSA_HS2_DYN_UCF_MDD_32D   813U  // RX from UC_FREIN, brake
 #define PSA_HS2_DAT_MDD_CMD_452   1106U  // RX from BSI, cruise state
+#define PSA_DYN_V2_BVMP           841U  // RX from BVA, gear selector
 #define PSA_LANE_KEEP_ASSIST      1010U  // TX from OP,  EPS
 #define PSA_REQ_DIAG_ARTIV        1718U  // TX from OP,  radar diagnostics
 #define PSA_HS2_DYN1_MDD_ETAT_2B6 694U  // TX from OP,  radar emulation
@@ -23,6 +24,9 @@
 #define PSA_PARAM_EPS_CAM_BUS 2U
 #define PSA_PARAM_GAS_CMM 4U
 #define PSA_PARAM_MAIN_ON_MODE 8U
+#define PSA_PARAM_CAUTIOUS_STEER 32U
+
+#define PSA_GEAR_DRIVE 3U
 
 // the 508 has the EPS on the camera bus
 #define PSA_RX_CHECKS(eps_bus)                                                                                                                                         \
@@ -44,11 +48,16 @@
 #define PSA_RADAR_RX_CHECK                                                                                                                              \
   {.msg = {{PSA_HS2_DYN1_MDD_ETAT_2B6, PSA_ADAS_BUS, 8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  /* stock ACC state */ \
 
+#define PSA_GEAR_RX_CHECK \
+  {.msg = {{PSA_DYN_V2_BVMP, PSA_MAIN_BUS, 8, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  /* gear selector */ \
+
 static uint32_t psa_eps_bus = PSA_MAIN_BUS;
 static bool psa_longitudinal = false;
 static bool psa_gas_cmm = false;
 static bool psa_main_on_mode = false;
 static bool psa_angle_valid = true;
+static bool psa_cautious_steer = false;
+static uint8_t psa_gear = 0U;
 
 static uint8_t psa_get_counter(const CANPacket_t *msg) {
   uint8_t cnt = 0;
@@ -120,6 +129,12 @@ static void psa_rx_hook(const CANPacket_t *msg) {
       update_sample(&angle_meas, angle_meas_new);
     }
   }
+  if (msg_matches(msg, PSA_STEERING, PSA_MAIN_BUS)) {
+    update_sample(&torque_driver, to_signed(msg->data[1], 8));  // DRIVER_TORQUE, 0.1 Nm
+  }
+  if (msg_matches(msg, PSA_DYN_V2_BVMP, PSA_MAIN_BUS)) {
+    psa_gear = msg->data[3] & 0xFU;  // P287_Com_stGearRat
+  }
   if (msg_matches(msg, PSA_HS2_DYN_ABR_38D, PSA_MAIN_BUS)) {
     int speed = (msg->data[0] << 8) | msg->data[1];
     vehicle_moving = speed > 0;
@@ -153,6 +168,32 @@ static void psa_rx_hook(const CANPacket_t *msg) {
   }
 }
 
+// extra limits for the first steering tests, on top of steer_angle_cmd_checks_vm. All angles in 0.1 deg
+static bool psa_cautious_steer_violation(int desired_angle, int angle_last, const AngleSteeringParams params) {
+  static const int MIN_SPEED = 2778;             // 10 km/h
+  static const int MAX_DRIVER_TORQUE = 25;       // 2.5 Nm, the stock LKA gives up at 2.5-3.1 Nm
+  static const int MAX_ANGLE = 310;
+  static const int MAX_ANGLE_DELTA = 3;          // per frame
+  static const int MAX_ANGLE_ERROR = 60;         // command away from the wheel
+  static const float MAX_LATERAL_ACCEL = 1.5 + (EARTH_G * AVERAGE_ROAD_ROLL);  // ~2.1 m/s^2
+  static const float MAX_LATERAL_JERK = 1.0 + (EARTH_G * AVERAGE_ROAD_ROLL);   // ~1.6 m/s^3
+
+  bool violation = (psa_gear != PSA_GEAR_DRIVE) || (vehicle_speed.min <= MIN_SPEED) || brake_pressed;
+  violation |= (torque_driver.max > MAX_DRIVER_TORQUE) || (torque_driver.min < -MAX_DRIVER_TORQUE);
+  violation |= safety_max_limit_check(desired_angle, angle_meas.max + MAX_ANGLE_ERROR, angle_meas.min - MAX_ANGLE_ERROR);
+
+  const float speed = SAFETY_MAX((vehicle_speed.min / VEHICLE_SPEED_FACTOR) - 1.0, 1.0);
+  const float curvature_factor = get_curvature_factor(speed, params);
+  const int accel_angle = (get_angle_from_curvature(MAX_LATERAL_ACCEL / (speed * speed), curvature_factor, params) * 10.) + 1.;
+  const int max_angle = SAFETY_MIN(accel_angle, MAX_ANGLE);
+  violation |= safety_max_limit_check(desired_angle, max_angle, -max_angle);
+
+  const int jerk_delta = (get_angle_from_curvature(MAX_LATERAL_JERK / (speed * speed), curvature_factor, params) * 0.1) + 1.;
+  const int max_delta = SAFETY_MIN(jerk_delta, MAX_ANGLE_DELTA);
+  violation |= safety_max_limit_check(desired_angle, angle_last + max_delta, angle_last - max_delta);
+  return violation;
+}
+
 static bool psa_tx_hook(const CANPacket_t *msg) {
   static const AngleSteeringLimits PSA_STEERING_LIMITS = {
     .max_angle = 3900,
@@ -183,11 +224,25 @@ static bool psa_tx_hook(const CANPacket_t *msg) {
     // SET_ANGLE
     int desired_angle = to_signed((msg->data[6] << 6) | ((msg->data[7] & 0xFCU) >> 2), 14);
     // TORQUE_FACTOR
-    bool lka_active = ((msg->data[5] & 0xFEU) >> 1) == 100U;
+    uint8_t torque_factor = (msg->data[5] & 0xFEU) >> 1;
+    bool lka_active = torque_factor == 100U;
+    const int angle_last = desired_angle_last;
     tx = !steer_angle_cmd_checks_vm(desired_angle, lka_active, PSA_STEERING_LIMITS, PSA_STEERING_PARAMS);
     // no steering without a measured angle
     if (lka_active && !psa_angle_valid) {
       tx = false;
+    }
+    if (psa_cautious_steer) {
+      if (lka_active && psa_cautious_steer_violation(desired_angle, angle_last, PSA_STEERING_PARAMS)) {
+        tx = false;
+      }
+      // nothing between off and on
+      if (!lka_active && (torque_factor != 0U)) {
+        tx = false;
+      }
+      if (!tx) {
+        desired_angle_last = SAFETY_CLAMP(angle_meas.values[0], -PSA_STEERING_LIMITS.max_angle, PSA_STEERING_LIMITS.max_angle);
+      }
     }
   }
 
@@ -262,10 +317,19 @@ static safety_config psa_init(uint16_t param) {
     PSA_RADAR_RX_CHECK
   };
 
+  static RxCheck psa_cautious_rx_checks[] = {
+    PSA_RX_CHECKS(PSA_MAIN_BUS)
+    PSA_GAS_CMM_RX_CHECK
+    PSA_RADAR_RX_CHECK
+    PSA_GEAR_RX_CHECK
+  };
+
   psa_eps_bus = GET_FLAG(param, PSA_PARAM_EPS_CAM_BUS) ? PSA_CAM_BUS : PSA_MAIN_BUS;
   psa_gas_cmm = GET_FLAG(param, PSA_PARAM_GAS_CMM);
   psa_main_on_mode = GET_FLAG(param, PSA_PARAM_MAIN_ON_MODE);
   psa_angle_valid = true;
+  psa_cautious_steer = GET_FLAG(param, PSA_PARAM_CAUTIOUS_STEER);
+  psa_gear = 0U;
   // openpilot long is not validated on the Expert
   psa_longitudinal = GET_FLAG(param, PSA_PARAM_LONGITUDINAL) && !psa_gas_cmm;
 
@@ -277,6 +341,8 @@ static safety_config psa_init(uint16_t param) {
     } else {
       SET_RX_CHECKS(psa_long_rx_checks, ret);
     }
+  } else if (psa_cautious_steer) {
+    SET_RX_CHECKS(psa_cautious_rx_checks, ret);
   } else if (psa_gas_cmm) {
     if (psa_eps_bus == PSA_CAM_BUS) {
       SET_RX_CHECKS(psa_gas_cmm_eps_cam_rx_checks, ret);

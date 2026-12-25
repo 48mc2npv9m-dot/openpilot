@@ -7,7 +7,7 @@ from opendbc.car.fw_versions import match_fw_to_car
 from opendbc.car.lateral import get_max_angle_delta_vm, get_max_angle_vm
 from opendbc.car.psa.carcontroller import CarController, get_safety_CP
 from opendbc.car.psa.interface import CarInterface
-from opendbc.car.psa.values import CAR, CarControllerParams, PSASafetyFlags
+from opendbc.car.psa.values import CAR, CarControllerParams, CautiousSteerParams, PSASafetyFlags
 from opendbc.car.vehicle_model import VehicleModel
 
 
@@ -75,7 +75,7 @@ class TestPsaExpert(unittest.TestCase):
     # only the LKA message is sent, and only with the flags of the Expert in the panda
     CI, _ = self._interface()
     self.assertEqual([(c.safetyModel, c.safetyParam) for c in CI.CP.safetyConfigs],
-                     [(structs.CarParams.SafetyModel.psa, PSASafetyFlags.GAS_CMM | PSASafetyFlags.MAIN_ON_MODE)])
+                     [(structs.CarParams.SafetyModel.psa, PSASafetyFlags.GAS_CMM | PSASafetyFlags.MAIN_ON_MODE | PSASafetyFlags.CAUTIOUS_STEER)])
     CC = structs.CarControl(enabled=True, latActive=True, longActive=True)
     sent = set()
     for i in range(300):
@@ -83,11 +83,83 @@ class TestPsaExpert(unittest.TestCase):
       sent |= {(addr, bus) for addr, _, bus in can_sends}
     self.assertEqual(sent, {(0x3F2, 0)})
 
+  def test_min_steer_speed(self):
+    CP = self._interface()[0].CP
+    self.assertFalse(CP.steerAtStandstill)
+    self.assertAlmostEqual(CP.minSteerSpeed * 3.6, 11, places=3)
+
+  def test_gear(self):
+    G = structs.CarState.GearShifter
+    CI, packer = self._interface()
+    for i, (raw, gear) in enumerate(((0, G.park), (1, G.reverse), (2, G.neutral), (3, G.drive), (4, G.unknown), (15, G.unknown))):
+      ret, _ = CI.update([(int((i + 1) * 1e7), [packer.make_can_msg('Dyn_V2_BVMP', 0, {'P287_Com_stGearRat': raw})])])
+      self.assertEqual(ret.gearShifter, gear)
+
   def test_no_longitudinal(self):
     for alpha_long in (False, True):
       CP = CarInterface.get_params(CAR.PSA_PEUGEOT_EXPERT, self.FINGERPRINT, [], alpha_long, False, False)
       self.assertFalse(CP.alphaLongitudinalAvailable)
       self.assertFalse(CP.openpilotLongitudinalControl)
+
+
+class TestPsaCautiousSteer(unittest.TestCase):
+  D = structs.CarState.GearShifter.drive
+
+  def setUp(self):
+    CP = CarInterface.get_params(CAR.PSA_PEUGEOT_EXPERT, {0: {}, 1: {}, 2: {}}, [], False, False, False)
+    CP_SP = CarInterface.get_params_sp(CP, CAR.PSA_PEUGEOT_EXPERT, {0: {}, 1: {}, 2: {}}, [], False, False, False)
+    self.cc = CarController({Bus.main: 'psa_aee2010_r3', Bus.pt: 'psa_aee2010_r3'}, CP.as_reader(), CP_SP)
+    self.parser = CANParser('psa_aee2010_r3', [('LANE_KEEP_ASSIST', float('nan'))], 0)
+    self.t = 0
+
+  def _step(self, request=0., angle=0., kph=50., **kwargs):
+    CC = structs.CarControl(enabled=True, latActive=True)
+    CC.actuators.steeringAngleDeg = request
+    out = structs.CarState(**({'vEgo': kph / 3.6, 'vEgoRaw': kph / 3.6, 'steeringAngleDeg': angle, 'gearShifter': self.D} | kwargs))
+    _, sends = self.cc.update(CC.as_reader(), structs.CarControlSP(), SimpleNamespace(out=out, eps_state=3, eps_active=True), self.t)
+    self.t += 10_000_000
+    self.parser.update([(self.t, sends)])
+    return dict(self.parser.vl['LANE_KEEP_ASSIST'])
+
+  def _steers(self, n=1, **kwargs):
+    return [self._step(**kwargs)['TORQUE_FACTOR'] == 100 for _ in range(n)]
+
+  def test_only_in_drive_above_min_speed(self):
+    G = structs.CarState.GearShifter
+    for gear in (G.park, G.reverse, G.neutral, G.unknown):
+      self.assertFalse(any(self._steers(300, gearShifter=gear)))
+    for kph in (0, 5, 10, 10.9):
+      self.assertFalse(any(self._steers(300, kph=kph)))
+    self.assertTrue(self._steers(300, kph=11.5)[-1])
+
+  def test_stops_at_once_and_waits(self):
+    G = structs.CarState.GearShifter
+    for reason in ({'brakePressed': True}, {'steeringPressed': True}, {'steeringTorque': 2.1}, {'steeringTorque': -2.1}, {'gearShifter': G.neutral},
+                   {'kph': 10.5}, {'vehicleSensorsInvalid': True}, {'angle': 31.}, {'angle': 6.}):
+      self.assertTrue(self._steers(300)[-1])
+      self.assertFalse(self._steers(1, **reason)[0], reason)
+      wait = self._steers(200)
+      self.assertEqual(wait.index(True), CautiousSteerParams.RESUME_FRAMES, reason)
+
+  def test_command_limits(self):
+    # the wheel does not follow: the command stays close to it, and moves slowly
+    self._steers(300)
+    last = 0.
+    for _ in range(300):
+      out = self._step(request=90.)
+      self.assertEqual(out['TORQUE_FACTOR'], 100)
+      self.assertLessEqual(abs(out['SET_ANGLE'] - last), 0.31)
+      last = out['SET_ANGLE']
+    self.assertAlmostEqual(last, CautiousSteerParams.MAX_ANGLE_ERROR, delta=0.11)
+
+  def test_no_steering_without_request(self):
+    CC = structs.CarControl(enabled=True, latActive=False)
+    CS = SimpleNamespace(out=structs.CarState(vEgo=20., vEgoRaw=20., steeringAngleDeg=3., gearShifter=self.D), eps_state=3, eps_active=True)
+    for _ in range(300):
+      _, sends = self.cc.update(CC.as_reader(), structs.CarControlSP(), CS, self.t)
+      self.t += 10_000_000
+      self.parser.update([(self.t, sends)])
+      self.assertEqual((self.parser.vl['LANE_KEEP_ASSIST']['TORQUE_FACTOR'], self.parser.vl['LANE_KEEP_ASSIST']['STATUS']), (0, 2))
 
 
 class TestPsaCarController(unittest.TestCase):
