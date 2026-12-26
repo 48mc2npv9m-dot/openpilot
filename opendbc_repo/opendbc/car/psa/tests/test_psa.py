@@ -141,12 +141,48 @@ class TestPsaCautiousSteer(unittest.TestCase):
 
   def test_stops_at_once_and_waits(self):
     G = structs.CarState.GearShifter
-    for reason in ({'steeringPressed': True}, {'steeringTorque': 2.1}, {'steeringTorque': -2.1}, {'gearShifter': G.neutral},
+    for reason in ({'steeringTorque': 2.35}, {'steeringTorque': -2.35}, {'gearShifter': G.neutral},
                    {'vehicleSensorsInvalid': True}, {'angle': 31.}, {'angle': 6.}):
       self.assertTrue(self._steers(300)[-1])
       self.assertFalse(self._steers(1, **reason)[0], reason)
       wait = self._steers(200)
       self.assertEqual(wait.index(True), CautiousSteerParams.RESUME_FRAMES, reason)
+
+  def test_driver_torque(self):
+    # openpilot keeps steering with a light grip, lets go of a firm one, and does not start against either
+    def after(torque, n=300):
+      self.setUp()
+      self.assertTrue(self._steers(300)[-1])
+      steers = self._steers(n, steeringTorque=torque, steeringPressed=abs(torque) > 1.5)
+      return steers.index(False) if False in steers else None
+    for sign in (-1, 1):
+      for torque in (0.5, 1.5, 1.6, 1.8, 2.0):
+        self.assertIsNone(after(sign * torque), torque)
+      for torque in (2.1, 2.2):
+        self.assertEqual(after(sign * torque), CautiousSteerParams.DRIVER_TORQUE_FRAMES, torque)
+      for torque in (2.35, 2.5, 5.):
+        self.assertEqual(after(sign * torque), 0, torque)
+    # shorter peaks pass
+    self.setUp()
+    self._steers(300)
+    for _ in range(20):
+      self.assertTrue(all(self._steers(5, steeringTorque=2.2, steeringPressed=True)))
+      self.assertTrue(all(self._steers(10)))
+
+  def test_does_not_start_against_the_driver(self):
+    grip = {'steeringTorque': 1.6, 'steeringPressed': True}
+    self.assertFalse(any(self._steers(500, eps_state=2, **grip)))
+    # after a takeover the light grip that is left keeps it off, 1 s after that it is back
+    self.setUp()
+    self._steers(300)
+    self.assertFalse(self._steers(1, steeringTorque=3., steeringPressed=True)[0])
+    self.assertFalse(any(self._steers(500, eps_state=0, **grip)))
+    self.assertEqual(self._steers(200, eps_state=0).index(True), CautiousSteerParams.RESUME_FRAMES)
+    # the EPS drops out below its minimum speed: from then on the light grip counts
+    self.setUp()
+    self._steers(300)
+    self.assertTrue(all(self._steers(100, **grip)))
+    self.assertFalse(self._steers(1, eps_state=0, **grip)[0])
 
   def test_steers_while_braking(self):
     self.assertTrue(self._steers(300)[-1])
@@ -207,7 +243,7 @@ class TestPsaCautiousSteer(unittest.TestCase):
 
   def test_driver_still_stops_it_at_the_angle_limit(self):
     limit = self._max_angle(70)
-    for reason in ({'steeringPressed': True}, {'steeringTorque': 2.1}, {'angle': limit + CautiousSteerParams.MAX_ANGLE_ERROR_DROP + 0.2}):
+    for reason in ({'steeringTorque': 2.35}, {'angle': limit + CautiousSteerParams.MAX_ANGLE_ERROR_DROP + 0.2}):
       self.setUp()
       self._steers(300, kph=70)
       angle = 0.

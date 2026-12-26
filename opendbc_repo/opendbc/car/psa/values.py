@@ -61,7 +61,11 @@ class CautiousSteerParams(CarControllerParams):
   MAX_ANGLE = 30.  # deg, while steering
   MAX_ANGLE_ERROR = 4.  # deg, command ahead of the wheel
   MAX_ANGLE_ERROR_DROP = 5.  # deg, the wheel moves away from the command
-  MAX_DRIVER_TORQUE = 2.0  # Nm, at once. steeringPressed is 1.5 Nm for 5 frames
+  # The driver takes over from a steering EPS with this much. It starts to steer below steeringPressed only, 1.5 Nm.
+  # The stock LKA kept steering for up to 0.6 s with 2.0 Nm, 0.15 s with 2.2 Nm, and gave up at 2.5-3.1 Nm
+  DRIVER_TORQUE_HELD = 2.0  # Nm, for more than DRIVER_TORQUE_FRAMES
+  DRIVER_TORQUE_FRAMES = 5
+  MAX_DRIVER_TORQUE = 2.3  # Nm, at once. Safety blocks above 2.5 Nm, without the offset of the sensor
   RESUME_FRAMES = 100  # 1 s without any reason to stop
 
 

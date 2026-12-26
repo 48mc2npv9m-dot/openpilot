@@ -524,7 +524,10 @@ class TestPsaCautiousSteerSafety(TestPsaExpertSafety):
     self.assertLess(CautiousSteerParams.ANGLE_LIMITS.MAX_ANGLE_RATE, 0.3)
     self.assertLess(CautiousSteerParams.MAX_ANGLE_ERROR_DROP, 6)
     self.assertLess(CautiousSteerParams.MAX_ANGLE, 31)
-    self.assertLess(CautiousSteerParams.MAX_DRIVER_TORQUE, 2.5)
+    # openpilot takes the offset out of the torque, safety does not
+    self.assertLess(CautiousSteerParams.MAX_DRIVER_TORQUE + abs(CarControllerParams.STEER_DRIVER_OFFSET_EXPERT), 2.5)
+    self.assertLess(CautiousSteerParams.DRIVER_TORQUE_HELD, CautiousSteerParams.MAX_DRIVER_TORQUE)
+    self.assertGreaterEqual(CautiousSteerParams.DRIVER_TORQUE_HELD, CarControllerParams.STEER_DRIVER_ALLOWANCE_EXPERT)
 
   def test_openpilot_at_the_limit(self):
     # random curves, half of them beyond the limit, while the speed changes and the wheel does not follow exactly:

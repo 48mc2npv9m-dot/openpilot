@@ -43,6 +43,7 @@ class CarController(CarControllerBase):
     self.cautious = bool(CP.flags & PSAFlags.CAUTIOUS_STEER)
     self.params = CautiousSteerParams if self.cautious else CarControllerParams
     self.steer_ok_frames = 0
+    self.hands_frames = 0
 
   def cautious_steer_allowed(self, CS, max_angle):
     """True after RESUME_FRAMES without a reason not to steer"""
@@ -50,9 +51,12 @@ class CarController(CarControllerBase):
     # The angle limit is only a reason not to start. While the EPS steers, the command stays at the limit and the wheel
     # may be over it, dropping out there would straighten the wheel in the middle of a curve
     steering = self.lat_active and CS.eps_active
+    # The same for a light grip: it does not end steering, but against the driver's hands it does not start
+    torque = abs(CS.out.steeringTorque)
+    self.hands_frames = min(self.hands_frames + 1, 2 * P.DRIVER_TORQUE_FRAMES + 1) if torque > P.DRIVER_TORQUE_HELD else max(self.hands_frames - 1, 0)
+    hands = torque >= P.MAX_DRIVER_TORQUE or (self.hands_frames > P.DRIVER_TORQUE_FRAMES if steering else CS.out.steeringPressed)
     ok = (CS.out.gearShifter == GearShifter.drive and
-          not CS.out.steeringPressed and abs(CS.out.steeringTorque) < P.MAX_DRIVER_TORQUE and
-          not CS.out.vehicleSensorsInvalid and (steering or abs(CS.out.steeringAngleDeg) < max_angle) and
+          not hands and not CS.out.vehicleSensorsInvalid and (steering or abs(CS.out.steeringAngleDeg) < max_angle) and
           not (self.lat_active and abs(self.apply_angle_last - CS.out.steeringAngleDeg) > P.MAX_ANGLE_ERROR_DROP))
     self.steer_ok_frames = self.steer_ok_frames + 1 if ok else 0
     return self.steer_ok_frames > P.RESUME_FRAMES
