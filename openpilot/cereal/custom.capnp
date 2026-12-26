@@ -460,6 +460,7 @@ struct CarStateSP @0xb86e6369214c01c8 {
   speedLimit @0 :Float32;
   steeringRefused @1 :Bool;  # the EPS does not accept steering, both false if the car does not report it
   steeringIdle @2 :Bool;     # the EPS accepts steering but does not steer
+  steeringLimited @3 :Bool;  # it steers, but the request is beyond the angle limit and stays at the limit
 }
 
 struct LiveMapDataSP @0xf416ec09499d9d19 {

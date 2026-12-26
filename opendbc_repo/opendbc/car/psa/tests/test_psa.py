@@ -186,6 +186,18 @@ class TestPsaCautiousSteer(unittest.TestCase):
           self.assertEqual(out['TORQUE_FACTOR'], 100)
         self.assertAlmostEqual(out['SET_ANGLE'], 0., delta=0.06)
 
+  def test_reports_the_angle_limit(self):
+    CS = SimpleNamespace(eps_state=3, eps_active=True)
+    limit = self._max_angle(70)
+    for i, (request, active, limited) in enumerate(((0., True, False), (limit - 0.1, True, False), (limit + 0.1, True, True), (-limit - 0.1, True, True),
+                                                   (2 * limit, False, False), (0., True, False))):
+      for _ in range(150):
+        CC = structs.CarControl(enabled=True, latActive=active)
+        CC.actuators.steeringAngleDeg = request
+        CS.out = structs.CarState(vEgo=70 / 3.6, vEgoRaw=70 / 3.6, gearShifter=self.D)
+        self.cc.update(CC.as_reader(), structs.CarControlSP(), CS, 0)
+      self.assertEqual(CS.steer_limited, limited, i)
+
   def test_does_not_start_beyond_the_angle_limit(self):
     angle = self._max_angle(70) + 1.
     self.assertFalse(any(self._steers(300, angle=angle, kph=70)))

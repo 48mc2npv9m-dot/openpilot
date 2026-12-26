@@ -25,6 +25,7 @@ class CarState(CarStateBase):
     self.radar_stale_frames = 0
     self.acc_torque_lost_frames = 0
     self.steering_angle_last = 0.
+    self.steer_limited = False  # set by the controller
     expert = CP.carFingerprint == CAR.PSA_PEUGEOT_EXPERT
     self.driver_torque_allowance = CarControllerParams.STEER_DRIVER_ALLOWANCE_EXPERT if expert else CarControllerParams.STEER_DRIVER_ALLOWANCE
     self.driver_torque_offset = CarControllerParams.STEER_DRIVER_OFFSET_EXPERT if expert else 0.
@@ -74,6 +75,7 @@ class CarState(CarStateBase):
       # the Expert's EPS is unauthorized below ~55 km/h, and for ~1.6 s after a firm grip
       ret_sp.steeringRefused = self.eps_state in (EpsState.UNAUTHORIZED, EpsState.DEFECT)
       ret_sp.steeringIdle = self.eps_state in (EpsState.AUTHORIZED, EpsState.AVAILABLE)
+      ret_sp.steeringLimited = self.steer_limited and self.eps_active
 
     # cruise
     ret.cruiseState.speed = cp_adas.vl['HS2_DAT_MDD_CMD_452']['SPEED_SETPOINT'] * CV.KPH_TO_MS # set to 255 when ACC is off, -2 kph offset from dash speed

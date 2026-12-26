@@ -87,6 +87,7 @@ class CarController(CarControllerBase):
         target = float(np.clip(target, -CautiousSteerParams.MAX_ANGLE, CautiousSteerParams.MAX_ANGLE))
       apply_angle = apply_steer_angle_limits_vm(target, self.apply_angle_last, CS.out.vEgoRaw, CS.out.steeringAngleDeg,
                                                 self.lat_active, self.params, self.VM)
+      CS.steer_limited = self.cautious and self.lat_active and abs(actuators.steeringAngleDeg) > max_angle
 
       # the EPS disengages on driver override, re-engage with READY -> AUTHORIZED -> ACTIVE
       # the 508 EPS needs each step held, and ACTIVE held while it reports authorized

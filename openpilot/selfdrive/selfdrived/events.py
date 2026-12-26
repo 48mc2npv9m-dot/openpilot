@@ -887,7 +887,7 @@ if HARDWARE.get_device_type() == 'mici':
     EventName.steerSaturated: {
       ET.WARNING: Alert(
         "take control",
-        "turn exceeds limit",
+        "turn exceeds steering limit",
         AlertStatus.userPrompt, AlertSize.mid,
         Priority.LOW, VisualAlert.steerRequired, AudibleAlert.promptRepeat, 2.),
     },

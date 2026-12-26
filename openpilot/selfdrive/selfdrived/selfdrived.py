@@ -651,6 +651,9 @@ class SelfdriveD:
     if not self.CP.notCar:
       self.mads.update(CS)
       self.steering_monitor.update(CS, self.sm['carStateSP'], self.mads.active, self.events_sp)
+      # the car says that the turn needs more than its limit, sooner and more often than the check in update_events
+      if self.steering_monitor.limited and not self.events.has(EventName.steerSaturated):
+        self.events.add(EventName.steerSaturated)
     self.update_alerts(CS)
 
     self.button_state_tracker.update(CS)

@@ -6,12 +6,15 @@ See the LICENSE.md file in the root directory for more details.
 """
 from types import SimpleNamespace
 
-from openpilot.cereal import custom
+from openpilot.cereal import custom, log
 from openpilot.common.test import OpenpilotTestCase
+from openpilot.selfdrive.selfdrived.events import EVENTS
 from openpilot.selfdrive.ui.soundd import sound_list
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP, EVENTS_SP, ET
 from openpilot.sunnypilot.selfdrive.selfdrived.steering_monitor import SteeringMonitor
 
+AudibleAlert = log.SelfdriveState.AudibleAlert
+EventName = log.OnroadEvent.EventName
 EventNameSP = custom.OnroadEventSP.EventName
 REFUSED, IDLE, STEERING = (True, False), (False, True), (False, False)
 
@@ -22,13 +25,13 @@ class TestSteeringMonitor(OpenpilotTestCase):
     self._run(10, eps, kph, active=False)
     return self._run(300, eps, kph)
 
-  def _run(self, frames, eps, kph=70., pressed=False, active=True):
+  def _run(self, frames, eps, kph=70., pressed=False, active=True, limited=False):
     """returns the frames with a drop chime and a restore chime"""
     dropped, restored = [], []
     for i in range(frames):
       events = EventsSP()
       CS = SimpleNamespace(vEgo=kph / 3.6, steeringPressed=pressed)
-      self.monitor.update(CS, SimpleNamespace(steeringRefused=eps[0], steeringIdle=eps[1]), active, events)
+      self.monitor.update(CS, SimpleNamespace(steeringRefused=eps[0], steeringIdle=eps[1], steeringLimited=limited), active, events)
       assert events.has(EventNameSP.steeringUnavailable) == self.monitor.unavailable
       # grey in the same frame, whatever the driver or MADS do
       assert self.monitor.not_steering or eps == STEERING
@@ -111,6 +114,25 @@ class TestSteeringMonitor(OpenpilotTestCase):
   def test_not_accepted(self):
     self._start()
     assert self._run(500, IDLE) == ([99], [])
+
+  def test_limited(self):
+    self._start()
+    self._run(29, STEERING, limited=True)
+    assert not self.monitor.limited
+    self._run(1, STEERING)
+    self._run(29, STEERING, limited=True)
+    assert not self.monitor.limited
+    self._run(1, STEERING, limited=True)
+    assert self.monitor.limited
+    self._run(1, STEERING)
+    assert not self.monitor.limited
+    self._run(100, STEERING, active=False, limited=True)
+    assert not self.monitor.limited
+    # with its own sound, and it does not end the engagement
+    assert set(EVENTS[EventName.steerSaturated]) == {ET.WARNING}
+    alert = EVENTS[EventName.steerSaturated][ET.WARNING]
+    assert alert.alert_text_2.lower() == "turn exceeds steering limit"
+    assert alert.audible_alert == AudibleAlert.promptRepeat
 
   def test_other_cars(self):
     # nothing reported, never grey
