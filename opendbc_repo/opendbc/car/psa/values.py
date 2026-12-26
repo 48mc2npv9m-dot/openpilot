@@ -54,7 +54,7 @@ class CautiousSteerParams(CarControllerParams):
   # panda allows slightly more in every one of these, see psa.h
   ANGLE_LIMITS: AngleSteeringLimitsVM = AngleSteeringLimitsVM(
     390,  # deg
-    MAX_LATERAL_ACCEL=1.5,  # m/s^2
+    MAX_LATERAL_ACCEL=1.8,  # m/s^2 with the 208 values, the Expert really gets about 2/3 of it
     MAX_LATERAL_JERK=1.0,  # m/s^3
     MAX_ANGLE_RATE=0.2,  # deg/frame, 20 deg/s
   )
