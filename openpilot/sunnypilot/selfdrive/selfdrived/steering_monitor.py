@@ -4,10 +4,11 @@ Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
-from openpilot.cereal import custom
+from openpilot.cereal import custom, log
 from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_CTRL
 
+EventName = log.OnroadEvent.EventName
 EventNameSP = custom.OnroadEventSP.EventName
 
 DROP_FRAMES = int(2.0 / DT_CTRL)
@@ -88,3 +89,13 @@ class SteeringMonitor:
     if self.unavailable and self.steering_frames < MESSAGE_HOLD_FRAMES:
       events_sp.add(EventNameSP.steeringUnavailable)
     self.active_prev = active
+
+  def update_saturated(self, CS_SP, events) -> None:
+    """The warning that the turn exceeds the steering limit, after update. The check in selfdrived does not know that the
+    EPS refuses, below its minimum speed that warning is wrong and hides that there is no steering at all"""
+    if CS_SP.steeringRefused:
+      if events.has(EventName.steerSaturated):
+        events.remove(EventName.steerSaturated)
+    elif self.limited and not events.has(EventName.steerSaturated):
+      # the car says it sooner and more often than selfdrived
+      events.add(EventName.steerSaturated)

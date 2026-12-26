@@ -179,12 +179,46 @@ class TestSteeringMonitor(OpenpilotTestCase):
     assert alert.alert_text_2.lower() == "turn exceeds steering limit"
     assert alert.audible_alert == AudibleAlert.promptRepeat
 
+  def test_no_limit_warning_while_refused(self):
+    # selfdrived adds steerSaturated by itself: only shown while the EPS does not refuse
+    for eps, limited, from_selfdrived, shown in ((REFUSED, False, True, False), (REFUSED, True, True, False), (REFUSED, True, False, False),
+                                                (REFUSED, False, False, False), (STEERING, False, True, True), (STEERING, True, True, True),
+                                                (STEERING, True, False, True), (STEERING, False, False, False), (IDLE, False, True, True)):
+      self._start()
+      self._run(50, eps, 40., limited=limited)
+      events = Events()
+      events.add(EventName.gasPressedOverride)
+      if from_selfdrived:
+        events.add(EventName.steerSaturated)
+      self.monitor.update_saturated(SimpleNamespace(steeringRefused=eps[0], steeringIdle=eps[1], steeringLimited=limited), events)
+      assert events.names.count(EventName.steerSaturated) == shown, (eps, limited, from_selfdrived)
+      assert events.has(EventName.gasPressedOverride)
+
+  def test_message_in_a_turn_below_the_minimum_speed(self):
+    # a sharp turn at 40 km/h, selfdrived wants to warn in every frame: the driver has to see that there is no steering
+    self._start()
+    AM, args = AlertManager(), [None, SimpleNamespace(vEgo=40 / 3.6), None, True, 0, None]
+    for frame in range(600):
+      events, events_sp = Events(), EventsSP()
+      events.add(EventName.steerSaturated)
+      CS_SP = SimpleNamespace(steeringRefused=True, steeringIdle=False, steeringLimited=False)
+      self.monitor.update(SimpleNamespace(vEgo=40 / 3.6, steeringPressed=False), CS_SP, True, events_sp)
+      self.monitor.update_saturated(CS_SP, events)
+      AM.add_many(frame, events.create_alerts([ET.WARNING], args) + events_sp.create_alerts([ET.WARNING], args))
+      AM.process_alerts(frame, set())
+      assert AM.current_alert.alert_text_1 == ("Steering unavailable below 55 km/h" if frame >= 199 else ""), frame
+
   def test_other_cars(self):
     # nothing reported, never grey
     self.monitor = SteeringMonitor()
     for _ in range(1000):
       assert self._run(1, STEERING, 0.) == ([], [])
       assert not self.monitor.not_steering
+    # and their limit warning stays
+    events = Events()
+    events.add(EventName.steerSaturated)
+    self.monitor.update_saturated(SimpleNamespace(steeringRefused=False, steeringIdle=False, steeringLimited=False), events)
+    assert events.has(EventName.steerSaturated)
 
   def test_message_while_overriding(self):
     # the driver's hands or gas pedal add an empty alert, the message stays
