@@ -85,7 +85,8 @@ def steering_unavailable_alert(CP: car.CarParams, CS: car.CarState, sm: messagin
     steering_unavailable_text(CS, metric),
     "",
     AlertStatus.normal, AlertSize.small,
-    Priority.LOWEST, VisualAlert.none, AudibleAlert.none, .2)
+    # above the empty alerts of steerOverride and gasPressedOverride, the newest of the LOWEST ones is shown
+    Priority.LOWER, VisualAlert.none, AudibleAlert.none, .2)
 
 
 def steering_dropped_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:

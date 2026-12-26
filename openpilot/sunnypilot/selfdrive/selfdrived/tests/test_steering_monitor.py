@@ -9,7 +9,8 @@ from types import SimpleNamespace
 
 from openpilot.cereal import custom, log
 from openpilot.common.test import OpenpilotTestCase
-from openpilot.selfdrive.selfdrived.events import EVENTS
+from openpilot.selfdrive.selfdrived.alertmanager import AlertManager
+from openpilot.selfdrive.selfdrived.events import EVENTS, Events
 from openpilot.selfdrive.ui.soundd import sound_list
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP, EVENTS_SP, ET
 from openpilot.sunnypilot.selfdrive.selfdrived.steering_monitor import SteeringMonitor
@@ -184,6 +185,21 @@ class TestSteeringMonitor(OpenpilotTestCase):
     for _ in range(1000):
       assert self._run(1, STEERING, 0.) == ([], [])
       assert not self.monitor.not_steering
+
+  def test_message_while_overriding(self):
+    # the driver's hands or gas pedal add an empty alert, the message stays
+    CS = SimpleNamespace(vEgo=40 / 3.6)
+    for name, override in ((EventName.steerOverride, ET.OVERRIDE_LATERAL), (EventName.gasPressedOverride, ET.OVERRIDE_LONGITUDINAL)):
+      AM = AlertManager()
+      for frame in range(300):
+        events, events_sp = Events(), EventsSP()
+        events_sp.add(EventNameSP.steeringUnavailable)
+        if frame % 100 >= 50:
+          events.add(name)
+        types, args = [ET.PERMANENT, override, ET.WARNING], [None, CS, None, True, 0, None]
+        AM.add_many(frame, events.create_alerts(types, args) + events_sp.create_alerts(types, args))
+        AM.process_alerts(frame, set())
+        assert AM.current_alert.alert_text_1 == "Steering unavailable below 55 km/h", (name, frame)
 
   def test_alerts(self):
     def alert(name, kph, metric=True):
