@@ -4,6 +4,7 @@ Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
+import random
 from types import SimpleNamespace
 
 from openpilot.cereal import custom, log
@@ -32,7 +33,9 @@ class TestSteeringMonitor(OpenpilotTestCase):
       events = EventsSP()
       CS = SimpleNamespace(vEgo=kph / 3.6, steeringPressed=pressed)
       self.monitor.update(CS, SimpleNamespace(steeringRefused=eps[0], steeringIdle=eps[1], steeringLimited=limited), active, events)
-      assert events.has(EventNameSP.steeringUnavailable) == self.monitor.unavailable
+      # the message leaves after 1 s of steering, before the chime
+      self.message = events.has(EventNameSP.steeringUnavailable)
+      assert self.message == (self.monitor.unavailable and self.monitor.steering_frames < 100)
       # grey in the same frame, whatever the driver or MADS do
       assert self.monitor.not_steering or eps == STEERING
       dropped += [i] * events.has(EventNameSP.steeringDropped)
@@ -41,22 +44,58 @@ class TestSteeringMonitor(OpenpilotTestCase):
 
   def test_slowing_down_and_back(self):
     assert self._start() == ([], [])
-    assert self._run(500, REFUSED, 54.) == ([99], [])
+    assert self._run(500, REFUSED, 54.) == ([199], [])
     assert self.monitor.unavailable
     assert self._run(20, IDLE, 56.) == ([], [])
-    assert self._run(500, STEERING, 56.) == ([], [99])
+    assert self._run(500, STEERING, 56.) == ([], [299])
     assert not self.monitor.unavailable
 
   def test_short_changes_are_silent(self):
     self._start()
     for _ in range(20):
-      assert self._run(90, REFUSED, 54.8) == ([], [])
+      assert self._run(190, REFUSED, 54.8) == ([], [])
       assert self._run(90, STEERING, 55.2) == ([], [])
     self._run(300, REFUSED, 54.)
     for _ in range(20):
-      assert self._run(90, STEERING, 55.2) == ([], [])
+      assert self._run(290, STEERING, 55.2) == ([], [])
       assert self._run(90, REFUSED, 54.8) == ([], [])
     assert self.monitor.unavailable
+
+  def test_one_pair_in_10_seconds(self):
+    # refused for 2.5 s, steering for 3.5 s, and so on
+    self._start()
+    chimes = []
+    for i in range(40):
+      for start, frames, eps in ((0, 250, REFUSED), (250, 350, STEERING)):
+        dropped, restored = self._run(frames, eps, 55.)
+        chimes += [(600 * i + start + f, name) for name, x in (("drop", dropped), ("restore", restored)) for f in x]
+    assert [c[1] for c in chimes] == ["drop", "restore"] * (len(chimes) // 2)
+    drops = [t for t, name in chimes if name == "drop"]
+    assert len(drops) == 20 and min(b - a for a, b in zip(drops[:-1], drops[1:], strict=True)) >= 1000
+
+  def test_late_drop_chime(self):
+    # the second drop within 10 s: the message comes at once, the chime when the 10 s are over
+    self._start()
+    assert self._run(250, REFUSED, 54.) == ([199], [])
+    assert self._run(310, STEERING, 56.) == ([], [299])
+    assert self._run(200, REFUSED, 54.) == ([], [])
+    assert self.message
+    assert self._run(1000, REFUSED, 54.) == ([439], [])
+    assert self._run(500, STEERING, 56.) == ([], [299])
+
+  def test_last_chime_is_right(self):
+    # whatever happens: 10 s later the last chime agrees with the car
+    rng = random.Random(0)
+    self._start()
+    for _ in range(100):
+      last = "restore"
+      for eps, frames in [(rng.choice((REFUSED, IDLE, STEERING)), rng.randrange(1, 600)) for _ in range(10)] + [(rng.choice((REFUSED, STEERING)), 1300)]:
+        dropped, restored = self._run(frames, eps, 55.)
+        assert len(dropped) + len(restored) <= 1 or frames > 299
+        for name, x in (("drop", dropped), ("restore", restored)):
+          last = name if x else last
+      assert last == ("restore" if eps == STEERING else "drop")
+      self._run(1300, STEERING, 60.)
 
   def test_engaged_while_refused(self):
     # shown at once without a drop chime, one chime when it starts to steer
@@ -65,7 +104,7 @@ class TestSteeringMonitor(OpenpilotTestCase):
     assert self._run(1, REFUSED, 0.) == ([], [])
     assert self.monitor.unavailable
     assert self._run(1000, REFUSED, 30.) == ([], [])
-    assert self._run(500, STEERING, 60.) == ([], [99])
+    assert self._run(500, STEERING, 60.) == ([], [299])
 
   def test_disengaged(self):
     self._start()
@@ -83,7 +122,7 @@ class TestSteeringMonitor(OpenpilotTestCase):
     assert self._run(500, REFUSED) == ([298], [])
     # hands do not hide the minimum speed
     self._start()
-    assert self._run(500, REFUSED, 54., pressed=True) == ([99], [])
+    assert self._run(500, REFUSED, 54., pressed=True) == ([199], [])
 
   def test_screen(self):
     self._start()
@@ -102,18 +141,23 @@ class TestSteeringMonitor(OpenpilotTestCase):
       self._run(1, IDLE, 90., pressed=True)
       self._run(50, STEERING, 90.)
       assert self.monitor.not_steering
-    # slowing down: grey at once, the message 1 s later. Back: colour after 0.5 s, the message leaves after 1 s
+    # slowing down: grey at once, the message 2 s later. Back: colour after 0.5 s, the message leaves after 1 s
     self._start()
-    self._run(99, REFUSED, 54.)
-    assert self.monitor.not_steering and not self.monitor.unavailable
+    self._run(199, REFUSED, 54.)
+    assert self.monitor.not_steering and not self.message
     self._run(1, REFUSED, 54.)
-    assert self.monitor.unavailable
+    assert self.message
     self._run(51, STEERING, 56.)
-    assert not self.monitor.not_steering and self.monitor.unavailable
+    assert not self.monitor.not_steering and self.message
+    self._run(50, STEERING, 56.)
+    assert not self.message
+    # not steering again before the restore chime: the message is back at once
+    self._run(1, REFUSED, 55.)
+    assert self.message
 
   def test_not_accepted(self):
     self._start()
-    assert self._run(500, IDLE) == ([99], [])
+    assert self._run(500, IDLE) == ([199], [])
 
   def test_limited(self):
     self._start()
