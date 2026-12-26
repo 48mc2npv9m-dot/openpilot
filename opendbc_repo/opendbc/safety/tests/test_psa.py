@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
+import random
 import unittest
+from types import SimpleNamespace
 import numpy as np
 
+from opendbc.car import Bus, structs
 from opendbc.car.lateral import AngleSteeringLimitsVM, get_max_angle_delta_vm, get_max_angle_vm
 from opendbc.car.structs import CarParams
-from opendbc.car.psa.carcontroller import get_safety_CP
-from opendbc.car.psa.values import CarControllerParams, CautiousSteerParams, PSASafetyFlags
+from opendbc.car.psa.carcontroller import CarController, get_safety_CP
+from opendbc.car.psa.interface import CarInterface
+from opendbc.car.psa.values import CAR, CarControllerParams, CautiousSteerParams, PSASafetyFlags
 from opendbc.car.vehicle_model import VehicleModel
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
 from opendbc.safety.tests.libsafety import libsafety_py
@@ -521,6 +525,41 @@ class TestPsaCautiousSteerSafety(TestPsaExpertSafety):
     self.assertLess(CautiousSteerParams.MAX_ANGLE_ERROR_DROP, 6)
     self.assertLess(CautiousSteerParams.MAX_ANGLE, 31)
     self.assertLess(CautiousSteerParams.MAX_DRIVER_TORQUE, 2.5)
+
+  def test_openpilot_at_the_limit(self):
+    # random curves, half of them beyond the limit, while the speed changes and the wheel does not follow exactly:
+    # openpilot keeps steering and safety accepts every message
+    rng = random.Random(0)
+    FP = {0: {}, 1: {}, 2: {}}
+    CP = CarInterface.get_params(CAR.PSA_PEUGEOT_EXPERT, FP, [], False, False, False)
+    CP_SP = CarInterface.get_params_sp(CP, CAR.PSA_PEUGEOT_EXPERT, FP, [], False, False, False)
+    at_limit = 0
+    for run in range(20):
+      cc = CarController({Bus.main: self.DBC, Bus.pt: self.DBC}, CP.as_reader(), CP_SP)
+      speed, accel, wheel, request, push = rng.uniform(9, 30), 0., 0., 0., 0.
+      self._reset_speed_measurement(speed)
+      self._reset_angle_measurement(0)
+      self.safety.set_controls_allowed(True)
+      for i in range(3000):
+        self.safety.set_timer(i * 10000)
+        if i > CautiousSteerParams.RESUME_FRAMES and i % 200 == 0:
+          accel, push = rng.uniform(-4, 2), rng.uniform(-2, 2)
+          request = rng.uniform(-2, 2) * get_max_angle_vm(speed, self.VM, CautiousSteerParams)
+        speed = float(np.clip(speed + accel * 0.01, 9, 32))
+        if cc.lat_active:
+          wheel += (cc.apply_angle_last + push - wheel) * 0.1 + rng.uniform(-0.1, 0.1)
+        v, a = self._round_speed(speed), round(wheel, 1)
+        self._rx(self._speed_msg(v))
+        self._rx(self._angle_meas_msg(a))
+        out = structs.CarState(vEgo=v, vEgoRaw=v, steeringAngleDeg=a, gearShifter=structs.CarState.GearShifter.drive)
+        CC = structs.CarControl(enabled=True, latActive=True)
+        CC.actuators.steeringAngleDeg = request
+        _, sends = cc.update(CC.as_reader(), structs.CarControlSP(), SimpleNamespace(out=out, eps_state=3, eps_active=True), 0)
+        addr, dat, bus = sends[0]
+        self.assertTrue(self._tx(libsafety_py.make_CANPacket(addr, bus, dat)), (run, i))
+        self.assertEqual(i >= CautiousSteerParams.RESUME_FRAMES, cc.lat_active, (run, i))
+        at_limit += abs(a) > get_max_angle_vm(v, self.VM, CautiousSteerParams)
+    self.assertGreater(at_limit, 1000)
 
 
 class TestPsaGasCmmEpsCamBusSafety(TestPsaGasCmmSafety):

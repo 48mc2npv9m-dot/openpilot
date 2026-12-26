@@ -44,13 +44,15 @@ class CarController(CarControllerBase):
     self.params = CautiousSteerParams if self.cautious else CarControllerParams
     self.steer_ok_frames = 0
 
-  def cautious_steer_allowed(self, CS):
+  def cautious_steer_allowed(self, CS, max_angle):
     """True after RESUME_FRAMES without a reason not to steer"""
     P = CautiousSteerParams
-    max_angle = min(get_max_angle_vm(max(CS.out.vEgoRaw, 1), self.VM, P), P.MAX_ANGLE)
+    # The angle limit is only a reason not to start. While the EPS steers, the command stays at the limit and the wheel
+    # may be over it, dropping out there would straighten the wheel in the middle of a curve
+    steering = self.lat_active and CS.eps_active
     ok = (CS.out.gearShifter == GearShifter.drive and
           not CS.out.steeringPressed and abs(CS.out.steeringTorque) < P.MAX_DRIVER_TORQUE and
-          not CS.out.vehicleSensorsInvalid and abs(CS.out.steeringAngleDeg) < max_angle and
+          not CS.out.vehicleSensorsInvalid and (steering or abs(CS.out.steeringAngleDeg) < max_angle) and
           not (self.lat_active and abs(self.apply_angle_last - CS.out.steeringAngleDeg) > P.MAX_ANGLE_ERROR_DROP))
     self.steer_ok_frames = self.steer_ok_frames + 1 if ok else 0
     return self.steer_ok_frames > P.RESUME_FRAMES
@@ -72,7 +74,9 @@ class CarController(CarControllerBase):
     if self.frame % CarControllerParams.STEER_STEP == 0:
       # don't take over a curve steered beyond the lateral accel limit, safety would block the unwind
       max_angle = get_max_angle_vm(max(CS.out.vEgoRaw, 1), self.VM, self.params)
-      steer_allowed = not self.cautious or self.cautious_steer_allowed(CS)
+      if self.cautious:
+        max_angle = min(max_angle, CautiousSteerParams.MAX_ANGLE)
+      steer_allowed = not self.cautious or self.cautious_steer_allowed(CS, max_angle)
       self.lat_active = CC.latActive and steer_allowed and (self.lat_active or abs(CS.out.steeringAngleDeg) < max_angle)
 
       # aim at the wheel until the EPS takes over, so it starts from where the wheel is

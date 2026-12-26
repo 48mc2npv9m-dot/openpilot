@@ -118,11 +118,11 @@ class TestPsaCautiousSteer(unittest.TestCase):
     self.parser = CANParser('psa_aee2010_r3', [('LANE_KEEP_ASSIST', float('nan'))], 0)
     self.t = 0
 
-  def _step(self, request=0., angle=0., kph=50., **kwargs):
+  def _step(self, request=0., angle=0., kph=50., eps_state=3, **kwargs):
     CC = structs.CarControl(enabled=True, latActive=True)
     CC.actuators.steeringAngleDeg = request
     out = structs.CarState(**({'vEgo': kph / 3.6, 'vEgoRaw': kph / 3.6, 'steeringAngleDeg': angle, 'gearShifter': self.D} | kwargs))
-    _, sends = self.cc.update(CC.as_reader(), structs.CarControlSP(), SimpleNamespace(out=out, eps_state=3, eps_active=True), self.t)
+    _, sends = self.cc.update(CC.as_reader(), structs.CarControlSP(), SimpleNamespace(out=out, eps_state=eps_state, eps_active=eps_state == 3), self.t)
     self.t += 10_000_000
     self.parser.update([(self.t, sends)])
     return dict(self.parser.vl['LANE_KEEP_ASSIST'])
@@ -162,6 +162,48 @@ class TestPsaCautiousSteer(unittest.TestCase):
       self.assertLessEqual(abs(out['SET_ANGLE'] - last), 0.31)
       last = out['SET_ANGLE']
     self.assertAlmostEqual(last, CautiousSteerParams.MAX_ANGLE_ERROR, delta=0.11)
+
+  def _max_angle(self, kph):
+    return min(get_max_angle_vm(kph / 3.6, self.cc.VM, CautiousSteerParams), CautiousSteerParams.MAX_ANGLE)
+
+  def test_stays_on_at_the_angle_limit(self):
+    # the curve needs more than the limit: the command stops at the limit, steering does not
+    for sign in (-1, 1):
+      for kph in (40, 61, 70, 104):
+        self.setUp()
+        self._steers(300, kph=kph)
+        limit, angle = self._max_angle(kph), 0.
+        for _ in range(1500):
+          out = self._step(request=2 * limit * sign, angle=angle, kph=kph)
+          self.assertEqual(out['TORQUE_FACTOR'], 100)
+          self.assertLessEqual(abs(out['SET_ANGLE']), limit + 0.051)
+          angle = out['SET_ANGLE'] + 0.5 * sign  # the wheel overshoots, as on the road
+        self.assertGreater(abs(angle), limit)
+        self.assertAlmostEqual(out['SET_ANGLE'], limit * sign, delta=0.06)
+        # out of the curve again
+        for _ in range(1500):
+          out = self._step(request=0., angle=out['SET_ANGLE'], kph=kph)
+          self.assertEqual(out['TORQUE_FACTOR'], 100)
+        self.assertAlmostEqual(out['SET_ANGLE'], 0., delta=0.06)
+
+  def test_does_not_start_beyond_the_angle_limit(self):
+    angle = self._max_angle(70) + 1.
+    self.assertFalse(any(self._steers(300, angle=angle, kph=70)))
+    self.assertTrue(self._steers(300, angle=angle - 1.2, kph=70)[-1])
+    # the EPS does not steer yet, so the driver turned the wheel there: taking over would pull it back to the limit
+    self.assertFalse(self._steers(1, angle=angle, kph=70, eps_state=2)[0])
+
+  def test_driver_still_stops_it_at_the_angle_limit(self):
+    limit = self._max_angle(70)
+    for reason in ({'steeringPressed': True}, {'steeringTorque': 2.1}, {'angle': limit + CautiousSteerParams.MAX_ANGLE_ERROR_DROP + 0.2}):
+      self.setUp()
+      self._steers(300, kph=70)
+      angle = 0.
+      for _ in range(800):
+        out = self._step(request=2 * limit, angle=angle, kph=70)
+        angle = out['SET_ANGLE'] + 0.5
+      self.assertEqual(out['TORQUE_FACTOR'], 100)
+      self.assertFalse(self._steers(1, **({'angle': angle, 'kph': 70} | reason))[0], reason)
 
   def test_no_steering_without_request(self):
     CC = structs.CarControl(enabled=True, latActive=False)
