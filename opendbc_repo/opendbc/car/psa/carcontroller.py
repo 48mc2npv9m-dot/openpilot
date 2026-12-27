@@ -3,7 +3,7 @@ import numpy as np
 from opendbc.can.packer import CANPacker
 from opendbc.car import ACCELERATION_DUE_TO_GRAVITY, DT_CTRL, Bus, structs, make_tester_present_msg
 from opendbc.car.common.filter_simple import FirstOrderFilter
-from opendbc.car.lateral import apply_steer_angle_limits_vm, get_max_angle_vm
+from opendbc.car.lateral import apply_steer_angle_limits_vm, get_max_angle_delta_vm, get_max_angle_vm
 from opendbc.car.interfaces import CarControllerBase
 from opendbc.car.psa.psacan import AccMode, create_disable_radar, create_HS2_DYN1_MDD_ETAT_2B6, create_HS2_DYN_MDD_ETAT_2F6, create_lka_steering
 from opendbc.car.psa.values import CarControllerParams, CautiousSteerParams, EpsState, PSAFlags
@@ -91,6 +91,10 @@ class CarController(CarControllerBase):
         target = float(np.clip(target, -CautiousSteerParams.MAX_ANGLE, CautiousSteerParams.MAX_ANGLE))
       apply_angle = apply_steer_angle_limits_vm(target, self.apply_angle_last, CS.out.vEgoRaw, CS.out.steeringAngleDeg,
                                                 self.lat_active, self.params, self.VM)
+      if self.cautious and self.lat_active:
+        # The wheel speed is noisy, a jump lowers the accel limit at once. Follow it at the normal rate, safety blocks a jump
+        max_delta = min(get_max_angle_delta_vm(max(CS.out.vEgoRaw, 1), self.VM, self.params), self.params.ANGLE_LIMITS.MAX_ANGLE_RATE)
+        apply_angle = float(np.clip(apply_angle, self.apply_angle_last - max_delta, self.apply_angle_last + max_delta))
       CS.steer_limited = self.cautious and self.lat_active and abs(actuators.steeringAngleDeg) > max_angle
 
       # the EPS disengages on driver override, re-engage with READY -> AUTHORIZED -> ACTIVE

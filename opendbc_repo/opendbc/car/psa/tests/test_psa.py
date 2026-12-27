@@ -222,6 +222,27 @@ class TestPsaCautiousSteer(unittest.TestCase):
           self.assertEqual(out['TORQUE_FACTOR'], 100)
         self.assertAlmostEqual(out['SET_ANGLE'], 0., delta=0.06)
 
+  def test_no_jump_when_the_angle_limit_drops(self):
+    # 27 December: the speed read 59.5, 60.3 and 59.8 km/h within 50 ms, the command jumped with the limit and safety blocked it
+    for sign in (-1, 1):
+      for kph in (57, 59.5, 80, 110):
+        for jump in (0.8, 3.):
+          self.setUp()
+          self._steers(300, kph=kph)
+          angle = 0.
+          for _ in range(800):
+            angle = self._step(request=60. * sign, angle=angle, kph=kph)['SET_ANGLE']
+          self.assertAlmostEqual(abs(angle), self._max_angle(kph), delta=0.06)
+          max_delta = min(get_max_angle_delta_vm(kph / 3.6, self.cc.VM, CautiousSteerParams), CautiousSteerParams.ANGLE_LIMITS.MAX_ANGLE_RATE)
+          last = self.cc.apply_angle_last
+          for speed in [kph + jump] * 2 + [kph] * 4 + [kph + jump] * 100:
+            out = self._step(request=60. * sign, angle=angle, kph=speed)
+            self.assertEqual(out['TORQUE_FACTOR'], 100)
+            self.assertLessEqual(abs(self.cc.apply_angle_last - last), max_delta + 1e-6)
+            last, angle = self.cc.apply_angle_last, out['SET_ANGLE']
+          # it still comes down to the lower limit
+          self.assertAlmostEqual(abs(angle), self._max_angle(kph + jump), delta=0.06)
+
   def test_reports_the_angle_limit(self):
     CS = SimpleNamespace(eps_state=3, eps_active=True)
     limit = self._max_angle(70)
